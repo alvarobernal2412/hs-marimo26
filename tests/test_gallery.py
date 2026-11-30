@@ -22,7 +22,6 @@ GALLERY = {
     "01_assignment-initial-analysis.py": "01 Assignment - Initial Analysis",
     "02_lecture-process-map.py": "02 Lecture - Process Map",
     "03_assignment-process-map.py": "03 Assignment - Process Map",
-    "04_tutorial-process-map.py": "04 Tutorial - Process Map",
 }
 
 

@@ -3,8 +3,8 @@
 The course notebooks as a package students run on their own laptop: no Docker, no install, no terminal.
 
 - `notebooks/`: `00_lecture-initial-analysis.py`, `01_assignment-initial-analysis.py`, `02_lecture-process-map.py` (maps of the
-  Sepsis log), `03_assignment-process-map.py` and `04_tutorial-process-map.py` (a recorded analysis to replay), and what they share
-  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The two lecture notebooks and the tutorial record and save nothing and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one sets
+  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, and what they share
+  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The two lecture notebooks record and save nothing and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one sets
   (`app_title`). The two assignment notebooks read a log that is not public (see "The log that is not public").
 - `launcher/`: `Start.bat` / `Start.command` (at the package root: unpack the runtime on the first start, then run `start.py`),
   `Change-my-answer.bat` / `.command` (the same with `--consent`), `Remove-my-data.bat` / `.command` (the same with `--remove-data`), `removal.py` (the page that removes one assignment's saved work from the course server, keeping a copy for the teachers; refuses while the notebooks run), `start.py` (update, ask for consent, fetch the log that is not public, start marimo, open the browser),
@@ -80,7 +80,7 @@ The course notebooks as a package students run on their own laptop: no Docker, n
 - Folds are optional: the explorer starts with no fold row, and "Add fold" adds one (`kit.build_map_controls`); the rows and the
   selected activities stay while the activity column stays. The Sepsis log has a `folded_activity` column (`Release A` to
   `Release E` as `Release`, every other activity as it is), written into the `.xes` by `build/add_folded_activity.py`.
-- `04_tutorial-process-map.py` replays a recorded analysis that follows slides 34 to 39 of the lecture on behavior: the DFG example log
+- The process map tutorial (`04_tutorial-process-map.py`, shipped in 2.0.0 only, removed in 2.1.0) replayed a recorded analysis that follows slides 34 to 39 of the lecture on behavior: the DFG example log
   `data/dfg-example.xes` ({A, AKLZ, AKLZ, ALKZ}) filtered case by case and drawn in the three abstractions, then the admin
   subprocess of the Sepsis log. The same toy log is offered as "DFG example" in the picker of `00` (with "Sepsis cases" and
   "Purchasing example"). Its findings point at traces, nodes and links of the maps, which the side panel highlights when a
