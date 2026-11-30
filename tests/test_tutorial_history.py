@@ -84,13 +84,34 @@ def test_the_steps_look_like_a_students(recorded):
 def test_every_annotation_is_tagged_and_plain(recorded):
     _, _, nodes = recorded
     notes = _annotations(nodes)
-    assert len(notes) == 29  # 8 intents and 21 findings
+    assert len(notes) == 38  # 9 goals, 8 intents and 21 findings
     for _, note in notes:
         tags = [t.name for t in note.tags]  # the panel keeps a note's tags sorted, so their order is not checked
-        assert len(set(tags) & KINDS) == 1, tags
-        assert len(set(tags) - KINDS) == 1 and set(tags) - KINDS <= TOPICS, tags
+        if tags == ["goal"]:  # a goal has no topic
+            assert len(note.note.split("\n")) == 2, note.note
+        else:
+            assert len(set(tags) & KINDS) == 1, tags
+            assert len(set(tags) - KINDS) == 1 and set(tags) - KINDS <= TOPICS, tags
         assert "—" not in note.note, note.note
         assert note.note == note.note.strip() and note.note
+
+
+def test_one_goal_per_stop(recorded):
+    """The goal annotations, in history order, are the nine stops of the guided tutorial: title first line, goal second line, on
+    the whole artifact, the first annotation of a load_log or draw_map step."""
+    _, _, nodes = recorded
+    goals = [(state, a) for state, a in _annotations(nodes) if "goal" in [t.name for t in a.tags]]
+    assert [a.note.split("\n")[0] for _, a in goals] == [
+        "Open the DFG example log", "One case, one trace", "A second trace", "A trace that is already there",
+        "The whole log: a prefix tree", "Set-based abstraction", "Last-activity-based: the DFG",
+        "Sepsis: the admin subprocess", "Sepsis, set-based",
+    ]
+    for state, note in goals:
+        assert [t.name for t in note.tags] == ["goal"]
+        assert nodes[state].operation.name in ("load_log", "draw_map")
+        assert nodes[state].annotations[0] is note  # the first note of its step
+        (ref,) = note.artifacts
+        assert ref.granularity == "chart_selection" and not ref.detail
 
 
 def test_every_pin_names_a_part_of_the_map_of_its_step(recorded):

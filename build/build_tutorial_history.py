@@ -9,7 +9,8 @@ adapter, so it replays exactly like a student's work. It follows slides 34 to 39
 drawn as a DFG and with the set abstraction. The numbers in the annotations are computed from the logs here, so they always match
 the maps.
 
-Every annotation is tagged `intent` (what a map is for, on the whole map) or `finding` (what it shows), and one topic. A finding
+Every annotation is tagged `intent` (what a map is for, on the whole map) or `finding` (what it shows), and one topic, or is a
+`goal` (the title and the task of one stop of the guided tutorial, first on its step, no topic). A finding
 points at the trace, node or link it is about, so the panel highlights it when a student steps to it.
 """
 from __future__ import annotations
@@ -145,6 +146,11 @@ class Session:
 
     # --- annotations -------------------------------------------------------------------------------------------------------------
 
+    def goal(self, target: str, artifact_name: str, title: str, goal: str):
+        """A stop of the guided tutorial: the title on the first line, what to do on the second. Written first on the step its
+        annotations are on, tagged `goal` only (no topic) and on all of the artifact, like an intent."""
+        self._note(target, artifact_name, f"{title}\n{goal}", ("goal",), None)
+
     def intent(self, target: str, artifact_name: str, topic: str, text: str):
         """What a table or map is for: written right after it appears, on all of it."""
         self._note(target, artifact_name, text, ("intent", topic), None)
@@ -232,6 +238,7 @@ def build(work: Path) -> None:
     toy = s.choose(TOY)
     case_traces = sequences(ak.to_lcm_log(toy, ak.CASE_ID))
     assert {c: "".join(t) for c, t in case_traces.items()} == {"c1": "AKLZ", "c2": "ALKZ", "c3": "A", "c4": "AKLZ"}
+    s.goal("event_log", "event_log", "Open the DFG example log", "Open the toy log of the slides.")
     s.intent(
         "event_log", "event_log", "sum-of-traces",
         f"Load the DFG example log, the toy event log of the slides, {{A, AKLZ, AKLZ, ALKZ}}: {len(case_traces)} cases, c1 = AKLZ, c2 = ALKZ, "
@@ -243,6 +250,7 @@ def build(work: Path) -> None:
     s.filter(["c3"])
     meta = s.map("sequence_based")
     assert meta["cases"] == 1 and len(s.traces) == 1
+    s.goal("map_figure", MAP, "One case, one trace", "Draw the sequence-based map of case c3 alone.")
     s.finding(
         "map_figure", MAP, "sum-of-traces",
         "The filter keeps one case, c3. Its trace is A, so the map is the map of one trace: one row from the start to the node A, "
@@ -255,6 +263,7 @@ def build(work: Path) -> None:
     meta = s.map("sequence_based")
     assert meta["cases"] == 2 and s.traces[0]["name"] == "A → K → L → Z"
     nodes_before = meta["total_nodes"]
+    s.goal("map_figure", MAP, "A second trace", "Add case c1 and draw the sequence-based map again.")
     s.finding(
         "map_figure", MAP, "sum-of-traces",
         "With c1 the log has two traces, A (c3) and A → K → L → Z (c1). The map of the log is the sum of the maps of its traces "
@@ -270,6 +279,7 @@ def build(work: Path) -> None:
     main = s.traces[0]
     assert meta["cases"] == 3 and main["name"] == "A → K → L → Z" and main["cases"] == 2
     assert meta["total_nodes"] == nodes_before  # c4 adds no node to the map of c3 and c1
+    s.goal("map_figure", MAP, "A trace that is already there", "Add case c4 and draw the sequence-based map again.")
     s.finding(
         "map_figure", MAP, "sum-of-traces",
         f"c4 has the same trace as c1. The band of A → K → L → Z is now twice as wide ({cases_word(main['cases'])}) and the map has "
@@ -283,6 +293,7 @@ def build(work: Path) -> None:
     meta = s.map("sequence_based")
     assert meta["cases"] == 4
     by_name = {t["name"]: t for t in s.traces}
+    s.goal("map_figure", MAP, "The whole log: a prefix tree", "Draw the sequence-based map of all four cases.")
     s.intent(
         "map_figure", MAP, "prefix-tree",
         "All four cases are in the filter now. Draw the whole DFG example log with the sequence-based abstraction (slide 34). This map is "
@@ -323,6 +334,7 @@ def build(work: Path) -> None:
 
     # 6. set-based (slide 35)
     meta = s.map("set_based")
+    s.goal("map_figure", MAP, "Set-based abstraction", "Draw the same log with the set-based abstraction.")
     s.intent(
         "map_figure", MAP, "set-abstraction",
         "Draw the same log with the set-based abstraction (slide 35). A node now stands for the set of activities done so far, "
@@ -355,6 +367,7 @@ def build(work: Path) -> None:
 
     # 7. last-activity-based, the DFG (slide 37)
     meta = s.map("last_activity_based")
+    s.goal("map_figure", MAP, "Last-activity-based: the DFG", "Draw the same log with the last-activity-based abstraction.")
     s.intent(
         "map_figure", MAP, "dfg",
         "Draw the same log with the last-activity-based abstraction, the directly-follows graph or DFG (slide 37). A node now "
@@ -400,6 +413,10 @@ def build(work: Path) -> None:
     # 9. DFG (slide 38)
     meta = s.map("last_activity_based", ADMIN, SEPSIS_COLUMN)
     assert meta["cases"] == n and meta["empty_cases"] == 0
+    s.goal(
+        "map_figure", MAP, "Sepsis: the admin subprocess",
+        f"Open the Sepsis log and draw the DFG of the six admin activities of {SEPSIS_COLUMN}.",
+    )
     s.intent(
         "map_figure", MAP, "dfg",
         f"Switch to the Sepsis log and draw its admin subprocess: the activity column {SEPSIS_COLUMN} with the activities "
@@ -459,6 +476,7 @@ def build(work: Path) -> None:
 
     # 10. set-based (slide 39)
     meta = s.map("set_based", ADMIN, SEPSIS_COLUMN)
+    s.goal("map_figure", MAP, "Sepsis, set-based", "Draw the same activities with the set-based abstraction.")
     s.intent(
         "map_figure", MAP, "set-abstraction",
         "Draw the same activities with the set-based abstraction (slide 39) and compare it with the DFG.",
