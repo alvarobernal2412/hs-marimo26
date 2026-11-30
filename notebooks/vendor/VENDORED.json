@@ -1,7 +1,7 @@
 {
  "package": "marimo-pmprov",
  "module": "provenance_widget",
- "version": "0.17.0",
- "from": "checkout at v0.16.0-dirty",
- "sha256": "6389012cb267aecb50cc73531a9b3a885387909b8a05b60ce1fbcee8d39605c5"
+ "version": "0.18.0",
+ "from": "checkout at v0.17.0-5-g1e1b74f",
+ "sha256": "8968b0f1b85de20e56cc7bd28e0c60b14faf5cd00d2f7c096cbd5e36d198a3d1"
 }
