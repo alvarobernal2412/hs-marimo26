@@ -3,7 +3,8 @@
 The course notebooks as a package students run on their own laptop: no Docker, no install, no terminal.
 
 - `notebooks/`: `00_lecture-initial-analysis.py`, `01_assignment-initial-analysis.py`, `02_lecture-process-map.py` (maps of the
-  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, and what they share
+  DFG example log or the Sepsis log, picked in a dropdown), `03_assignment-process-map.py` and `04_tutorial-process-map.py` (the
+  guided tutorial, below), and what they share
   (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The two lecture notebooks record and save nothing and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one sets
   (`app_title`). The two assignment notebooks read a log that is not public (see "The log that is not public").
 - `launcher/`: `Start.bat` / `Start.command` (at the package root: unpack the runtime on the first start, then run `start.py`),
@@ -80,15 +81,21 @@ The course notebooks as a package students run on their own laptop: no Docker, n
 - Folds are optional: the explorer starts with no fold row, and "Add fold" adds one (`kit.build_map_controls`); the rows and the
   selected activities stay while the activity column stays. The Sepsis log has a `folded_activity` column (`Release A` to
   `Release E` as `Release`, every other activity as it is), written into the `.xes` by `build/add_folded_activity.py`.
-- The process map tutorial (`04_tutorial-process-map.py`, shipped in 2.0.0 only, removed in 2.1.0) replayed a recorded analysis that follows slides 34 to 39 of the lecture on behavior: the DFG example log
-  `data/dfg-example.xes` ({A, AKLZ, AKLZ, ALKZ}) filtered case by case and drawn in the three abstractions, then the admin
-  subprocess of the Sepsis log. The same toy log is offered as "DFG example" in the picker of `00` (with "Sepsis cases" and
-  "Purchasing example"). Its findings point at traces, nodes and links of the maps, which the side panel highlights when a
-  student steps to them. Its page has the texts of `03`, which it replays; the "Filter:" line above a map names the filter that map
-  was drawn from, the table shows the log as filtered at the current step. The analysis is `notebooks/histories/process-map-tutorial.zip`, made by
-  `python build/build_tutorial_history.py` with the steps of `03` (and `kit.choose_log`, so the chosen log is a step); run it again
-  after a change to those steps or to the logs, and commit the zip. Its maps are drawn with `layout="traces"` (`kit.draw_map`), so the
-  most frequent trace is a straight band from the start; the other notebooks keep Plotly's placement.
+- The guided tutorial (`04_tutorial-process-map.py`; 2.0.0 shipped a replay of the same analysis, removed in 2.1.0) has the map part
+  of `03` (the log picker of `02`, the event-log table with its column filters, the time frame, the map settings, Refresh
+  visualization, the map drawn with `layout="traces"`), and the side panel in marimo-pmprov's guide mode (0.18.0) over a recorded
+  analysis that follows slides 34 to 39 of the lecture on behavior: the DFG example log `data/dfg-example.xes` ({A, AKLZ, AKLZ,
+  ALKZ}) filtered case by case and drawn in the three abstractions, then the admin subprocess of the Sepsis log. Every step of it
+  with an annotation tagged `goal` is a stop (`lib/guide_kit.py`, `stops_of`): nine stops. The student works on live controls; the control
+  that leads to the next stop is lit (`guide_kit.next_step`, the controls marked with `kit.guide_mark`), and a map drawn with
+  Refresh that has the stop's log, settings and filtered events (`guide_kit.on_map`; choosing the DFG example is the first stop,
+  `guide_kit.on_log`) opens that stop's annotations on the student's own map or table. Any other map is a detour; nothing is ever
+  disabled. The student's steps are recorded in a history of their own ("Process map tutorial (yours)") in a folder of the temporary
+  directory, with the progress in `progress.json` next to it: a reload of the page comes back to the same stop, a new start of the
+  app empties the folder (`guide_kit.tutorial_folder`). No key, no course server, no consent. The recorded analysis is
+  `notebooks/histories/process-map-tutorial.zip`, made by `python build/build_tutorial_history.py` with the steps of `03` (and
+  `kit.choose_log`, so the chosen log is a step); run it again after a change to those steps, the goals or the logs, and commit the
+  zip. The same toy log is offered as "DFG example" in the picker of `00` (with "Sepsis cases" and "Purchasing example").
 
 ## Releases
 
