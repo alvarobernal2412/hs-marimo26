@@ -565,29 +565,47 @@ def fold_problems(settings: dict) -> list:
 SHOW_QUICK_SELECTION = os.environ.get("BPM_QUICK_SELECTION", "") == "1"
 
 
+def guide_mark(mo, name: str, element):
+    """`element` inside a box that carries `data-pw-guide="<name>"`, the mark the guide panel looks for. The element stays
+    interactive."""
+    return mo.Html(f'<div data-pw-guide="{name}">{element}</div>')
+
+
 def controls_layout(
     mo, controls, preset_buttons, refresh_button, status, show_case_notion: bool, show_quick_selection: bool | None = None,
-    activity_column=None, show_folds: bool = True, add_fold=None,
+    activity_column=None, show_folds: bool = True, add_fold=None, mark=None,
 ):
     """The explorer's layout. `activity_column` is a control of the notebook (the column that gives the activities), shown in the
     first row after the case notion. `show_folds=False` leaves out the folds; otherwise they are in an accordion, with the
-    `add_fold` button (a button of the notebook that makes the controls again with one more row) under the rows."""
+    `add_fold` button (a button of the notebook that makes the controls again with one more row) under the rows. `mark(name,
+    element)` wraps a control so a guide can point at it (see `guide_mark`); without it the layout has no marks."""
     show_presets = SHOW_QUICK_SELECTION if show_quick_selection is None else show_quick_selection
-    first_row = [controls["map_type"]] + ([controls["case_notion"]] if show_case_notion else [])
-    first_row += [] if activity_column is None else [activity_column]
-    first_row += [controls["allow_loops"], controls["show_empty"]]
+    marked = mark or (lambda name, element: element)
+    first_row = [marked("abstraction", controls["map_type"])] if mark else [controls["map_type"]]
+    first_row += [] if not show_case_notion else [controls["case_notion"]]
+    first_row += [] if activity_column is None else [marked("activity_column", activity_column)]
+    switches = [controls["allow_loops"], controls["show_empty"]]
+    if mark is None:
+        first_row += switches
     folds = mo.vstack(
         [mo.hstack([slot["name"], slot["activities"]], justify="start", gap=1, widths=[1, 3]) for slot in controls["folds"]]
         + ([] if add_fold is None else [add_fold]),
         gap=0.5,
     )
+    accordion = [mo.accordion({"Activity folding": folds})] if show_folds else []
+    settings = []
+    if mark is not None:
+        # Self-loops, empty traces and folds are one mark, so the switches leave the first row.
+        settings = [mark("settings", mo.vstack([mo.hstack(switches, justify="start", gap=2, align="end", wrap=True), *accordion], gap=0.75))]
+        accordion = []
     return mo.vstack(
         [
             mo.hstack(first_row, justify="start", gap=2, align="end", wrap=True),
             *([mo.hstack([mo.md("Quick selection:"), preset_buttons], justify="start", gap=1, align="center")] if show_presets else []),
-            controls["activities"],
-            *([mo.accordion({"Activity folding": folds})] if show_folds else []),
-            mo.hstack([refresh_button, status], justify="start", gap=1, align="center"),
+            marked("activities", controls["activities"]),
+            *settings,
+            *accordion,
+            marked("refresh", mo.hstack([refresh_button, status], justify="start", gap=1, align="center")),
         ],
         gap=0.75,
     )

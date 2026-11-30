@@ -93,3 +93,19 @@ def test_recorded_folds_of_the_draft_appear_on_the_first_build():
     draft = kit.normalise_settings({"folds": {"x": ["a"], "y": ["b"], "z": ["c"]}})
     controls = _rebuild({}, "col", 0, draft=draft)
     assert len(controls["folds"].value) == 3
+
+
+def test_guide_mark_wraps_an_element_with_its_name():
+    out = kit.guide_mark(mo, "refresh", mo.ui.button(label="r"))
+    assert 'data-pw-guide="refresh"' in out.text
+
+
+def test_layout_marks_the_controls_only_when_asked():
+    column = mo.ui.dropdown(["x", "y"], value="x")
+    args = (mo, _controls(), mo.md(""), mo.ui.button(label="r"), mo.md(""), False)
+    names = ["abstraction", "activities", "activity_column", "settings", "refresh"]
+    marked = kit.controls_layout(*args, activity_column=column, add_fold=mo.ui.button(label="Add"), mark=lambda n, e: kit.guide_mark(mo, n, e))
+    for name in names:
+        assert f'data-pw-guide="{name}"' in marked.text
+    plain = kit.controls_layout(*args, activity_column=column, add_fold=mo.ui.button(label="Add"))
+    assert "data-pw-guide" not in plain.text
