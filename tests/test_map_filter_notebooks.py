@@ -52,6 +52,8 @@ def _cell_of(name, notebook):
                     for leaf in (target.elts if isinstance(target, ast.Tuple) else [target]):
                         if isinstance(leaf, ast.Name) and not leaf.id.startswith("_"):
                             names.append(leaf.id)
+            elif isinstance(statement, ast.FunctionDef) and not statement.name.startswith("_"):
+                names.append(statement.name)
         if name in names:
             return names
     raise KeyError(name)
@@ -122,3 +124,32 @@ def test_03_the_filter_is_a_recorded_step_kept_after_a_reload_until_the_table_is
     assert again["drawn_filter"] == ak.case_filter(cases) and again["map_meta"]["cases"] == 3
     assert steps(again) == steps(drawn)
     assert "Clear filter" in text and "The table does not show this filter after a reload" in text
+
+
+def test_02_draws_the_dfg_example_log_picked_in_the_dropdown():
+    """The log picker of `02`: with the DFG example log the table, the controls and the map are built from it, and its filter works."""
+    from types import SimpleNamespace
+
+    notebook = "02_lecture-process-map.py"
+    app = _app(notebook)
+    text, first = _run(app)
+    picker = first["log_picker"]
+    assert picker.value == "data/SepsisCases2020EventLog.xes" and set(first["LOGS"].values()) == {
+        "data/dfg-example.xes", "data/SepsisCases2020EventLog.xes"}
+    defs = {"LOGS": first["LOGS"], "log_picker": SimpleNamespace(value="data/dfg-example.xes")}
+    text, dfg = _run(app, defs)
+    assert dfg["event_log"][ak.CASE_ID].nunique() == dfg["map_meta"]["cases"] == 4
+    assert dfg["map_meta"]["settings"]["activities"] is None  # its 4 activities are all of them: "all activities"
+    # the controls describe the drawn map, so the status next to Refresh says so (not "Settings changed")
+    kit = dfg["kit"]
+    current = {
+        **kit.settings_from(dfg["map_controls"].value, dfg["explorer_names"]), "activity_column": dfg["activity_column"],
+        "time_frame": ak.time_frame_window(dfg["time_frame_slider"].value, dfg["map_time_frame"]["stop"]), "filter": [],
+    }
+    assert current == dfg["get_drawn"]()
+    assert dfg["activity_column_dropdown"].value == ak.ACTIVITY and sorted(dfg["explorer_names"]) == ["A", "K", "L", "Z"]
+    _filter_the_table(dfg["event_table"], ak.case_filter(["c1", "c2"]))
+    dfg["refresh_button"]._on_click(0)
+    settings = dfg["get_drawn"]()
+    text, after = _run(app, {**defs, **_with_drawn(dfg, notebook, settings)})
+    assert after["map_meta"]["cases"] == 2 and "2 of 4 cases are kept" in text

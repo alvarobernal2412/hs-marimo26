@@ -21,9 +21,10 @@ app = marimo.App(width="full", app_title="02 Lecture - Process Map")
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Map explorer: Sepsis cases
+    # Map explorer
 
-    Draw process maps of the Sepsis cases event log: choose the activities and the settings, then press **Refresh visualization**.
+    Draw process maps of an event log: choose the log (the DFG example log of the slides or the Sepsis cases), the activities and
+    the settings, then press **Refresh visualization**.
 
     Nothing is saved in this notebook: when you close or reload the page, it starts again from the first map. If marimo shows a message
     that something failed, or the page stops responding, reload the page.
@@ -103,11 +104,19 @@ def _(ak, mo, stop_button):
 
 
 @app.cell(hide_code=True)
-def _(ak, mo, project_file):
-    # The event log of this notebook (a place in the repository). Colons in column names become underscores, as in the other notebooks.
-    SEPSIS = "data/SepsisCases2020EventLog.xes"
+def _(mo):
+    # The event logs of this notebook (places in the repository). Choosing another log builds the table, the
+    # time frame and the map settings again for it, and draws its first map.
+    LOGS = {"DFG example": "data/dfg-example.xes", "Sepsis cases": "data/SepsisCases2020EventLog.xes"}
+    log_picker = mo.ui.dropdown(options=LOGS, value="Sepsis cases", label="Choose an event log", allow_select_none=False)
+    log_picker
+    return LOGS, log_picker
 
-    event_log = ak.normalise_log(ak.read_log(project_file(SEPSIS)))
+
+@app.cell(hide_code=True)
+def _(ak, log_picker, mo, project_file):
+    # The chosen log. Colons in column names become underscores, as in the other notebooks.
+    event_log = ak.load_log(project_file(log_picker.value))
     mo.md(f"**{len(event_log):,}** events of **{event_log[ak.CASE_ID].nunique():,}** cases loaded.")
     return (event_log,)
 
@@ -154,9 +163,15 @@ def _(ak, event_log, kit, mo):
     )
     # drawn: what the map shows (changed by Refresh). The explorer starts on the 5 most frequent activities, a map small enough to
     # read at once. It does not depend on the activity column dropdown, so choosing another column changes nothing until Refresh is pressed.
+    # A log with 5 activities or fewer (the DFG example log) starts on all of them, which the controls call None: the starting
+    # settings say the same, or the status next to Refresh would say that the settings changed.
+    def first_activities(column):
+        top = sorted(event_log[column].value_counts().index[:5])
+        return None if len(top) == event_log[column].nunique() else top
+
     initial_settings = kit.normalise_settings(
         {
-            "activities": sorted(event_log[ak.ACTIVITY].value_counts().index[:5]),
+            "activities": first_activities(ak.ACTIVITY),
             "case_notion": ak.CASE_ID,
             "activity_column": ak.ACTIVITY,
             "time_frame": None,  # None is the whole log
@@ -171,11 +186,11 @@ def _(ak, event_log, kit, mo):
     # "Add fold" raises a counter; the cell that builds the controls reads it and makes the controls again with one more fold row.
     get_fold_adds, set_fold_adds = mo.state(0)
     add_fold_button = mo.ui.button(label="Add fold", on_click=lambda _: set_fold_adds(lambda n: n + 1))
-    return activity_column_dropdown, add_fold_button, explorer_notions, get_drawn, get_fold_adds, initial_settings, kept_controls, map_time_frame, set_drawn, time_frame_slider
+    return activity_column_dropdown, add_fold_button, explorer_notions, first_activities, get_drawn, get_fold_adds, initial_settings, kept_controls, map_time_frame, set_drawn, time_frame_slider
 
 
 @app.cell(hide_code=True)
-def _(activity_column_dropdown, event_log, explorer_notions, get_fold_adds, initial_settings, kept_controls, kit, mo):
+def _(activity_column_dropdown, event_log, explorer_notions, first_activities, get_fold_adds, initial_settings, kept_controls, kit, mo):
     # Choosing another activity column builds the activity picker (and the folds) again for that column; the map is not drawn again
     # until Refresh is pressed. The other controls keep what the analyst set (`kept_controls`, empty the first time this runs).
     activity_column = activity_column_dropdown.value
@@ -185,7 +200,7 @@ def _(activity_column_dropdown, event_log, explorer_notions, get_fold_adds, init
     else:
         draft_settings = kit.normalise_settings(
             {
-                "activities": sorted(event_log[activity_column].value_counts().index[:5]),
+                "activities": first_activities(activity_column),
                 "case_notion": initial_settings["case_notion"],
                 "activity_column": activity_column,
                 "time_frame": initial_settings["time_frame"],
