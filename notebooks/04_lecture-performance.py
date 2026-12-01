@@ -164,7 +164,7 @@ def _(CASE, TIME, arrival_column, arrival_period, arrival_value, event_log, pk):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### Case Load (Work in Progress)
+    ### Case Load
 
     The number of active cases over time, grouped by the next recorded activity of each case
     (the case load visualization of the master thesis by Marcel Hollenstein). Choose the activities to analyse, then click **Submit**;
@@ -847,22 +847,7 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(case_load_table, granularity, grouped_counts, mo, relative_time, visible_periods):
-    def export_case_load():
-        table = case_load_table(visible_periods, grouped_counts.loc[visible_periods.index])
-        return table.to_csv(index=False).encode("utf-8-sig")
-
-    case_load_download = mo.download(
-        data=export_case_load,
-        filename=f"case-load{'-relative' if relative_time else ''}-{granularity.value.lower()}.csv",
-        mimetype="text/csv", label="Download analysis CSV", disabled=visible_periods.empty,
-    )
-    return case_load_download, export_case_load
-
-
-@app.cell(hide_code=True)
 def _(
-    case_load_download,
     chart,
     escape,
     granularity,
@@ -910,7 +895,7 @@ def _(
     section(mo.vstack([
         mo.Html(f'<div class="pa-plot">{chart}</div>'),
         mo.vstack([
-            hint(_caption), window_slider, _endpoints, case_load_download,
+            hint(_caption), window_slider, _endpoints,
             mo.Html(escape(activity_window_message)),
         ], gap=0.4).style({"padding": "0.75rem 0.25rem 0"}),
     ], gap=0.25), "pa-chart")

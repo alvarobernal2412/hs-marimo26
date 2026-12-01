@@ -105,3 +105,14 @@ def test_the_case_load_controls_sit_in_the_page_not_in_a_sidebar():
 def test_the_calendar_text_says_how_days_without_events_look():
     source = (NOTEBOOKS / NAME).read_text(encoding="utf8")
     assert "Days without events are white" not in source and "Days without events take the lowest colour" in source
+
+
+def test_the_case_load_heading_does_not_say_work_in_progress():
+    assert "Work in Progress" not in (NOTEBOOKS / NAME).read_text(encoding="utf8")
+
+
+def test_the_case_load_offers_no_csv_download(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert "case_load_download" not in defined
+    assert "mo.download(" not in (NOTEBOOKS / NAME).read_text(encoding="utf8")
+
