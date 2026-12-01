@@ -1,0 +1,48 @@
+.pa-color-picker {
+  display: grid;
+  gap: 0.85rem;
+  color: var(--pa-ink, #263746);
+  font: 0.85rem/1.4 ui-sans-serif, system-ui, sans-serif;
+}
+.pa-color-presets {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.pa-color-picker .pa-color-swatch {
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid rgb(0 0 0 / 15%);
+  border-radius: 6px;
+  color: white;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.pa-color-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--pa-ink, #263746);
+  outline-offset: 2px;
+}
+.pa-color-picker button:focus-visible,
+.pa-color-picker input:focus-visible,
+.pa-color-picker summary:focus-visible {
+  outline: 2px solid var(--pa-ink, #263746);
+  outline-offset: 3px;
+}
+.pa-color-custom { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.pa-color-custom input { width: 40px; height: 34px; padding: 2px; cursor: pointer; }
+.pa-color-custom output { margin-left: auto; color: var(--pa-muted, #657583); font-size: 0.75rem; }
+.pa-color-exact summary { cursor: pointer; color: var(--pa-muted, #657583); }
+.pa-color-exact label { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.pa-color-exact input {
+  min-width: 0; width: 7rem; padding: 0.35rem 0.5rem;
+  border: 1px solid #94a3b8; border-radius: 6px;
+  background: transparent; color: inherit; font: inherit;
+}
+.pa-color-exact p { margin: 0.4rem 0 0; color: var(--pa-muted, #657583); }
+.pa-color-exact p:empty { display: none; }
+.pa-color-picker .pa-color-reset {
+  justify-self: start; padding: 0.35rem 0.6rem;
+  border: 1px solid #94a3b8; border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.pa-color-reset:disabled { opacity: 0.5; cursor: default; }

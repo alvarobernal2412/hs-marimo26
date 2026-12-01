@@ -119,3 +119,63 @@ def test_a_wheel_is_vendored_under_its_version(tmp_path, monkeypatch):
     made = json.loads((tmp_path / "vendor" / "VENDORED.json").read_text(encoding="utf8"))
     assert made["version"] == "9.9.9" and made["from"] == f"wheel {wheel.name}"
     assert (tmp_path / "vendor" / "provenance_widget" / "static" / "widget.js").is_file()
+
+
+# --- the master-thesis case load (`process_analysis`), vendored the same way -------------------------------------------------
+
+def record_of(module):
+    return json.loads((VENDOR / vendor_library.record_name(module)).read_text(encoding="utf8"))
+
+
+def test_the_thesis_copy_is_the_one_its_record_names():
+    made = record_of("process_analysis")
+    assert made["sha256"] == vendor_library.tree_hash(VENDOR / "process_analysis"), (
+        "notebooks/vendor/process_analysis differs from what build/vendor_library.py put there: change master-thesis and vendor it again"
+    )
+    assert made["package"] == "process-analysis-thesis" and made["module"] == "process_analysis" and made["version"]
+
+
+def test_the_thesis_copy_is_complete():
+    files = {f.relative_to(VENDOR).as_posix() for f in VENDOR.rglob("*") if f.is_file() and "__pycache__" not in f.parts}
+    for needed in ("__init__.py", "case_load.py", "case_load_chart.py", "activity_picker.py", "activity_picker.js",
+                   "activity_picker.css", "color_picker.js", "color_picker.css"):
+        assert f"process_analysis/{needed}" in files
+
+
+def test_a_release_of_the_notebooks_ships_the_thesis_copy():
+    names = {name for _, name in make_notebooks_zip.shipped_files(ROOT / "notebooks")}
+    assert {"vendor/VENDORED-process_analysis.json", "vendor/process_analysis/activity_picker.js",
+            "vendor/process_analysis/color_picker.css"} <= names
+
+
+def test_vendoring_another_module_keeps_the_pmprov_record(tmp_path):
+    source = tmp_path / "checkout" / "src" / "process_analysis"
+    source.mkdir(parents=True)
+    for name in ("__init__.py", "activity_picker.js", "color_picker.js"):
+        (source / name).write_text("", encoding="utf8")
+    target = tmp_path / "vendor"
+    target.mkdir()
+    (target / "VENDORED.json").write_text('{"module": "provenance_widget"}\n', encoding="utf8")
+
+    made = vendor_library.vendor(source, "0.1.0", "a test", target, module="process_analysis", package="process-analysis-thesis")
+
+    assert (target / "VENDORED.json").read_text(encoding="utf8") == '{"module": "provenance_widget"}\n'
+    assert json.loads((target / "VENDORED-process_analysis.json").read_text(encoding="utf8")) == made
+    assert made["module"] == "process_analysis" and (target / "process_analysis" / "color_picker.js").is_file()
+    with pytest.raises(SystemExit):  # not the thesis module: no widgets
+        vendor_library.vendor(tmp_path / "checkout", "1", "x", target, module="process_analysis", package="p")
+
+
+def test_the_thesis_copy_imports_and_prepares_a_log():
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import pandas as pd;"
+        "from process_analysis.case_load import prepare_log;"
+        "events = pd.DataFrame({'case_concept_name': ['a', 'a', 'b'], 'concept_name': ['X', 'Y', 'X'],"
+        " 'time_timestamp': pd.to_datetime(['2016-01-01', '2016-01-02', '2016-01-03'], utc=True),"
+        " 'lifecycle_transition': ['complete'] * 3});"
+        "log = prepare_log(events, case_column='case_concept_name', activity_column='concept_name',"
+        " timestamp_column='time_timestamp', lifecycle_column='lifecycle_transition');"
+        "print(len(log.events))"
+    )
+    out = subprocess.run([sys.executable, "-c", code, str(VENDOR)], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "3"

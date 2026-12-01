@@ -1,0 +1,85 @@
+.pa-activity-picker {
+  display: grid;
+  gap: 0.5rem;
+  font: 0.85rem/1.4 ui-sans-serif, system-ui, sans-serif;
+}
+
+.pa-activity-picker summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pa-activity-picker summary span {
+  margin-inline-start: 0.25rem;
+  color: var(--pa-muted, #657583);
+  font-weight: 400;
+}
+
+.pa-activity-picker input[type="search"],
+.pa-activity-picker button {
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.pa-activity-picker input[type="search"] {
+  box-sizing: border-box;
+  width: 100%;
+  margin-block: 0.45rem;
+}
+
+.pa-activity-picker button {
+  justify-self: start;
+  cursor: pointer;
+}
+
+.pa-activity-picker button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pa-activity-picker button[type="submit"]:enabled {
+  border-color: #365f83;
+  background: #365f83;
+  color: white;
+}
+
+.pa-activity-picker :focus-visible {
+  outline: 2px solid var(--pa-ink, #263746);
+  outline-offset: 2px;
+}
+
+.pa-activity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+
+.pa-activity-options {
+  max-height: 12rem;
+  overflow-y: auto;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+}
+
+.pa-activity-picker [hidden] {
+  display: none;
+}
+
+.pa-activity-options label:not([hidden]) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.3rem 0.45rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.pa-activity-options input {
+  appearance: auto;
+  flex: none;
+}

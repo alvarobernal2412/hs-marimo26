@@ -1,0 +1,7 @@
+{
+ "package": "process-analysis-thesis",
+ "module": "process_analysis",
+ "version": "0.1.0",
+ "from": "checkout at d888f98",
+ "sha256": "9d42bf4b626a06f584c6705a05cd6109a8d0d675e0807ea72ded30ad75457fb1"
+}

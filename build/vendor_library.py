@@ -8,8 +8,10 @@ has to change, that is a new MAJOR (see the README).
 
     python build/vendor_library.py --wheel marimo_pmprov-0.16.0-py3-none-any.whl     # a released wheel (pip download marimo-pmprov==0.16.0 --no-deps)
     python build/vendor_library.py --checkout ../marimo-pmprov                       # a checkout, as it is on disk
+    python build/vendor_library.py --module process_analysis --checkout ../master-thesis   # the thesis case load (src/process_analysis)
 
-`notebooks/vendor/VENDORED.json` says what is there: the version, where it came from and a hash of the files, which
+The master-thesis case load (`process_analysis`, MarcelHollenstein/master-thesis, a private repository whose copy here may be
+public) is vendored the same way; its record is `VENDORED-process_analysis.json`. `notebooks/vendor/VENDORED.json` says what is there: the version, where it came from and a hash of the files, which
 tests/test_vendored_library.py checks, so the copy is never edited by hand.
 """
 from __future__ import annotations
@@ -28,6 +30,14 @@ from pathlib import Path
 MODULE = "provenance_widget"
 VENDOR = Path(__file__).resolve().parents[1] / "notebooks" / "vendor"
 RECORD = "VENDORED.json"
+# what each vendorable module is: its package name, where a checkout keeps it, and the files that prove a source is that module
+MODULES = {
+    "provenance_widget": {"package": "marimo-pmprov", "in_checkout": "provenance_widget", "needs": ("__init__.py", "static/widget.js")},
+    "process_analysis": {
+        "package": "process-analysis-thesis", "in_checkout": "src/process_analysis",
+        "needs": ("__init__.py", "activity_picker.js", "color_picker.js"),
+    },
+}
 SKIP = {"__pycache__"}
 
 
@@ -69,19 +79,27 @@ def state_of_checkout(checkout: Path) -> str:
         return Path(checkout).resolve().name
 
 
-def vendor(source: Path, version: str, origin: str, vendor_dir: Path = VENDOR) -> dict:
-    """Replace `vendor_dir/provenance_widget` by the module folder `source` and write the record. Returns the record."""
-    if not (Path(source) / "__init__.py").is_file() or not (Path(source) / "static" / "widget.js").is_file():
-        raise SystemExit(f"{source} is not a built provenance_widget (no __init__.py or no static/widget.js)")
-    target = Path(vendor_dir) / MODULE
+def record_name(module: str) -> str:
+    """The record of a vendored module: `VENDORED.json` for marimo-pmprov (as it always was), `VENDORED-<module>.json` otherwise."""
+    return RECORD if module == MODULE else f"VENDORED-{module}.json"
+
+
+def vendor(
+    source: Path, version: str, origin: str, vendor_dir: Path = VENDOR, *, module: str = MODULE, package: str = "marimo-pmprov"
+) -> dict:
+    """Replace `vendor_dir/<module>` by the module folder `source` and write its record. Returns the record."""
+    needs = MODULES[module]["needs"]
+    if not all((Path(source) / need).is_file() for need in needs):
+        raise SystemExit(f"{source} is not a built {module} (it needs {', '.join(needs)})")
+    target = Path(vendor_dir) / module
     if target.exists():
         shutil.rmtree(target)
     for file in module_files(source):
         copy = target / file.relative_to(source)
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, copy)
-    record = {"package": "marimo-pmprov", "module": MODULE, "version": version, "from": origin, "sha256": tree_hash(target)}
-    (Path(vendor_dir) / RECORD).write_text(json.dumps(record, indent=1) + "\n", encoding="utf8")
+    record = {"package": package, "module": module, "version": version, "from": origin, "sha256": tree_hash(target)}
+    (Path(vendor_dir) / record_name(module)).write_text(json.dumps(record, indent=1) + "\n", encoding="utf8")
     return record
 
 
@@ -89,8 +107,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     where = parser.add_mutually_exclusive_group(required=True)
     where.add_argument("--wheel", type=Path, help="a marimo_pmprov-<version>-*.whl file")
-    where.add_argument("--checkout", type=Path, help="a checkout of marimo-pmprov, with its frontend built")
+    where.add_argument("--checkout", type=Path, help="a checkout of marimo-pmprov (frontend built) or of master-thesis")
+    parser.add_argument("--module", choices=sorted(MODULES), default=MODULE, help="which module to vendor (default: provenance_widget)")
     args = parser.parse_args(argv)
+    if args.module != MODULE:
+        if not args.checkout:
+            raise SystemExit(f"{args.module} is vendored from a checkout (--checkout)")
+        known = MODULES[args.module]
+        record = vendor(
+            args.checkout / known["in_checkout"], version_of_checkout(args.checkout), f"checkout at {state_of_checkout(args.checkout)}",
+            module=args.module, package=known["package"],
+        )
+        print(f"notebooks/vendor/{args.module}: {known['package']} {record['version']} ({record['from']})")
+        return 0
     if args.wheel:
         found = re.match(r"marimo_pmprov-([^-]+)-", args.wheel.name)
         if not found:
