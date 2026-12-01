@@ -116,3 +116,10 @@ def test_the_case_load_offers_no_csv_download(tmp_path):
     assert "case_load_download" not in defined
     assert "mo.download(" not in (NOTEBOOKS / NAME).read_text(encoding="utf8")
 
+
+def test_the_activity_heatmap_has_its_own_activity_choice(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert "### Activity Heatmap" in (NOTEBOOKS / NAME).read_text(encoding="utf8")
+    chosen = defined["heatmap_activity"].value
+    assert chosen in defined["activities_of"](defined["heatmap_column"])
+    assert defined["calendar_chart"].layout.title.text.startswith(f"Occurrences of {chosen} ")

@@ -980,27 +980,44 @@ def _(TIME, event_log, load_activity, load_column, pk):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### Calendar Heatmap
+    ### Activity Heatmap
 
-    The same activity per day, as a calendar: one grid per month, one row per week. Days without events take the lowest colour of the scale.
+    The events of one activity per day, as a calendar: one grid per month, one row per week. Choose the activity and the year;
+    tick the checkbox to choose an activity together with its lifecycle transition. Days without events take the lowest colour of the scale.
     """)
     return
 
 
 @app.cell(hide_code=True)
-def _(load_per_day, mo, pk):
-    _years = [str(year) for year in pk.available_years(load_per_day)]
-    mo.stop(not _years, mo.md("The activity has no events."))
-    calendar_year = mo.ui.dropdown(options=_years, value=_years[0], label="Select year")
-    calendar_log_scale = mo.ui.checkbox(label="Logarithmic colours", value=False)
-    mo.hstack([calendar_year, calendar_log_scale], justify="start", gap=2)
-    return calendar_log_scale, calendar_year
+def _(mo):
+    heatmap_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
+    heatmap_lifecycle
+    return (heatmap_lifecycle,)
 
 
 @app.cell(hide_code=True)
-def _(calendar_log_scale, calendar_year, load_activity, load_per_day, pk):
+def _(activities_of, activity_column, heatmap_lifecycle, mo):
+    heatmap_column = activity_column(heatmap_lifecycle.value)
+    _activities = activities_of(heatmap_column)
+    heatmap_activity = mo.ui.dropdown(options=_activities, value=_activities[0], label="Select activity", searchable=True)
+    return heatmap_activity, heatmap_column
+
+
+@app.cell(hide_code=True)
+def _(TIME, event_log, heatmap_activity, heatmap_column, mo, pk):
+    heatmap_per_day = pk.activity_day_counts(event_log, TIME, heatmap_column, heatmap_activity.value)
+    _years = [str(year) for year in pk.available_years(heatmap_per_day)]
+    mo.stop(not _years, mo.hstack([heatmap_activity, mo.md("The activity has no events.")], justify="start", gap=2))
+    calendar_year = mo.ui.dropdown(options=_years, value=_years[0], label="Select year")
+    calendar_log_scale = mo.ui.checkbox(label="Logarithmic colours", value=False)
+    mo.hstack([heatmap_activity, calendar_year, calendar_log_scale], justify="start", gap=2)
+    return calendar_log_scale, calendar_year, heatmap_per_day
+
+
+@app.cell(hide_code=True)
+def _(calendar_log_scale, calendar_year, heatmap_activity, heatmap_per_day, pk):
     calendar_chart = pk.calendar_heatmap(
-        load_per_day, int(calendar_year.value), f"Occurrences of {load_activity.value}", log_scale=calendar_log_scale.value
+        heatmap_per_day, int(calendar_year.value), f"Occurrences of {heatmap_activity.value}", log_scale=calendar_log_scale.value
     )
     calendar_chart
     return (calendar_chart,)
