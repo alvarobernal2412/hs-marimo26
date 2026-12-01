@@ -3,8 +3,10 @@
 The course notebooks as a package students run on their own laptop: no Docker, no install, no terminal.
 
 - `notebooks/`: `00_lecture-initial-analysis.py`, `01_assignment-initial-analysis.py`, `02_lecture-process-map.py` (maps of the
-  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, and what they share
-  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The two lecture notebooks record and save nothing and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one sets
+  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, `04_lecture-performance.py` (performance analysis of the assignment log:
+  case arrival and closure, case load, activity load, calendar heatmap, cycle time, performance spectrum, rework; it records nothing,
+  helpers in `lib/performance_kit.py`), and what they share
+  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The lecture notebooks record and save nothing and ask for no key; `04` reads the assignment log, so it needs the course code too. `marimo run` serves them as a gallery of apps, under the title each one sets
   (`app_title`). The two assignment notebooks read a log that is not public (see "The log that is not public").
 - `launcher/`: `Start.bat` / `Start.command` (at the package root: unpack the runtime on the first start, then run `start.py`),
   `Change-my-answer.bat` / `.command` (the same with `--consent`), `Remove-my-data.bat` / `.command` (the same with `--remove-data`), `removal.py` (the page that removes one assignment's saved work from the course server, keeping a copy for the teachers; refuses while the notebooks run), `start.py` (update, ask for consent, fetch the log that is not public, start marimo, open the browser),
@@ -40,6 +42,9 @@ The course notebooks as a package students run on their own laptop: no Docker, n
   commit, release a MINOR. `vendor/VENDORED.json` names the version and a hash of the files (`tests/test_vendored_library.py`:
   never edit the copy by hand). It works for a version that needs no library the package lacks; when `build/requirements.txt`
   has to change, that is a MAJOR. The installed marimo-pmprov stays as it is and is only used where there is no `vendor/`.
+  The case load of `04` is the visualization of the master thesis (MarcelHollenstein/master-thesis, `src/process_analysis`), vendored
+  the same way: `python build/vendor_library.py --module process_analysis --checkout ../master-thesis` copies it to
+  `notebooks/vendor/process_analysis` and records it in `vendor/VENDORED-process_analysis.json`. It needs no library the package lacks.
 - Every table of a notebook is drawn by a cell of its own (`00`, `01` and `03`): a group of tabs is only the strip (`mo.ui.tabs`
   with empty panels) and each table is shown by the next cells when its tab is selected. marimo keeps the charts built with
   *Visualize* in the browser, under the id of the cell that draws the table, so tables that share a cell share their charts
