@@ -1,0 +1,223 @@
+"""The analysis behind `04_lecture-performance.py`: last year's performance-mining views (`marimo_pm3.py`, `visualizations.py`,
+`event_enricher.py`), rewritten so that everything is counted here, in pandas. A figure then carries bars (or one line per shown
+case for the performance spectrum), never the events of the log: last year's charts gave Plotly every event and the browser ran
+out of memory on large logs.
+
+Every function takes an event log (one row per event) and the names of its columns, and none changes its input.
+"""
+from __future__ import annotations
+
+from calendar import monthrange
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+ORDER_CLASSES = ["first", "middle", "last", "only"]
+ORDER_COLORS = {"first": "#2b7bba", "middle": "#b8c4d0", "last": "#d9603b", "only": "#6a9f58"}
+UNITS = {"h": ("hours", pd.Timedelta(hours=1)), "D": ("days", pd.Timedelta(days=1)), "W": ("weeks", pd.Timedelta(weeks=1))}
+_PERIODS = {"D": "D", "W": "W", "MS": "M"}  # arrival periods: day, week (Monday to Sunday), month
+
+
+def _naive_utc(times: pd.Series) -> pd.Series:
+    """Times as naive UTC (periods and calendars are counted in UTC)."""
+    if isinstance(times.dtype, pd.DatetimeTZDtype):
+        return times.dt.tz_convert("UTC").dt.tz_localize(None)
+    return times
+
+
+def order_classes(log: pd.DataFrame, case_col: str, time_col: str, by: str | None = None) -> pd.Series:
+    """Where each event stands, as "first", "middle", "last" or "only" (aligned to `log`'s index).
+
+    `by=None`: its position in its case. `by=<column>`: its position among the events of its case that have the same value of that
+    column, so "first" is the moment a case first reaches an activity (or a lifecycle state). Events with the same time keep their
+    order in the log."""
+    ordered = log.sort_values(time_col, kind="stable")
+    keys = [ordered[case_col]] if by is None else [ordered[case_col], ordered[by]]
+    groups = ordered.groupby(keys, sort=False, dropna=False)
+    position = groups.cumcount()
+    size = groups[time_col].transform("size")
+    classes = np.select([size == 1, position == 0, position == size - 1], ["only", "first", "last"], default="middle")
+    return pd.Series(classes, index=ordered.index, name="order_class").reindex(log.index)
+
+
+def arrival_counts(log: pd.DataFrame, time_col: str, classes: pd.Series, freq: str = "W") -> pd.DataFrame:
+    """Events per period (`freq`: "D", "W" or "MS") and order class: columns `period` (its start), `order_class`, `events`."""
+    period = _naive_utc(log[time_col]).dt.to_period(_PERIODS[freq]).dt.start_time
+    counts = pd.DataFrame({"period": period, "order_class": classes}).value_counts().rename("events").reset_index()
+    return counts.sort_values(["period", "order_class"], ignore_index=True)
+
+
+def arrival_figure(counts: pd.DataFrame, title: str = "Number of events by position in case") -> go.Figure:
+    figure = go.Figure()
+    for name in ORDER_CLASSES:
+        part = counts[counts["order_class"] == name]
+        figure.add_trace(go.Bar(x=part["period"], y=part["events"], name=name, marker_color=ORDER_COLORS[name]))
+    figure.update_layout(barmode="stack", bargap=0.1, title=title, legend_title_text="Position", yaxis_title="Number of events")
+    figure.update_xaxes(title="Date", rangeslider_visible=True)
+    return figure
+
+
+def activity_day_counts(log: pd.DataFrame, time_col: str, activity_col: str, activity) -> pd.Series:
+    """How many events of `activity` happened on each day (UTC) on which it happened at all."""
+    days = _naive_utc(log.loc[log[activity_col] == activity, time_col]).dt.normalize()
+    per_day = days.value_counts().sort_index()
+    per_day.index = pd.DatetimeIndex(per_day.index, name="day")
+    return per_day.rename("events")
+
+
+def activity_load_figure(per_day: pd.Series, title: str) -> go.Figure:
+    figure = go.Figure(go.Bar(x=per_day.index, y=per_day.to_numpy(), marker_color="#2b7bba"))
+    figure.update_layout(title=f"Number of events per day: {title}", bargap=0.1, yaxis_title="Number of events")
+    figure.update_xaxes(title="Date", rangeslider_visible=True)
+    return figure
+
+
+def available_years(per_day: pd.Series) -> list[int]:
+    return sorted({int(year) for year in pd.DatetimeIndex(per_day.index).year})
+
+
+def calendar_heatmap(
+    per_day: pd.Series, year: int, title: str, colorscale="Plasma", log_scale: bool = False, value_format: str = ".0f",
+    row_spacing: float = 0.12,
+) -> go.Figure:
+    """One year as twelve month grids (weeks × weekdays), coloured by the value of each day (last year's `calendar_heatmap`).
+    Days without a value count as 0. With `log_scale`, colours follow log1p(value); hover shows the value."""
+    index = pd.DatetimeIndex(per_day.index)
+    if index.tz is not None:
+        index = index.tz_convert("UTC").tz_localize(None)
+    series = pd.Series(per_day.to_numpy(dtype=float), index=index.normalize())
+    series = series[series.index.year == year].groupby(level=0).sum()
+    all_days = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D")
+    values = series.reindex(all_days).fillna(0.0).to_numpy()
+    colors = np.log1p(np.clip(values, 0, None)) if log_scale else values
+    zmin, zmax = float(colors.min()), float(colors.max())
+    if zmin == zmax:
+        zmax = zmin + 1.0
+
+    names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    weeks = [f"W{i + 1}" for i in range(6)]
+    figure = make_subplots(rows=3, cols=4, horizontal_spacing=0.03, vertical_spacing=row_spacing, subplot_titles=names)
+    for month in range(1, 13):
+        first_weekday, days = monthrange(year, month)
+        z = np.full((6, 7), np.nan)
+        text = [["" for _ in range(7)] for _ in range(6)]
+        custom = [[None for _ in range(7)] for _ in range(6)]
+        for day in range(1, days + 1):
+            date = pd.Timestamp(year=year, month=month, day=day)
+            row, col = (day + first_weekday - 1) // 7, date.weekday()
+            at = (date - all_days[0]).days
+            z[row, col] = colors[at]
+            text[row][col] = str(day)
+            custom[row][col] = [date.strftime("%Y-%m-%d"), float(values[at])]
+        figure.add_trace(
+            go.Heatmap(
+                z=z, x=weekdays, y=weeks, text=text, texttemplate="%{text}", textfont={"size": 10}, customdata=custom,
+                hovertemplate="<b>%{customdata[0]}</b><br>Value: %{customdata[1]:" + value_format + "}<extra></extra>",
+                coloraxis="coloraxis", showscale=False, xgap=2, ygap=2,
+            ),
+            row=(month - 1) // 4 + 1, col=(month - 1) % 4 + 1,
+        )
+    figure.update_xaxes(showgrid=False, zeroline=False)
+    figure.update_yaxes(autorange="reversed", showgrid=False, zeroline=False)
+    figure.update_layout(
+        coloraxis={"colorscale": colorscale, "cmin": zmin, "cmax": zmax,
+                   "colorbar": {"title": "Events (log1p)" if log_scale else "Events", "len": 0.9}},
+        title=f"{title} — {year}", height=620, plot_bgcolor="white", margin={"l": 40, "r": 20, "t": 70, "b": 30},
+    )
+    return figure
+
+
+def _case_times(log: pd.DataFrame, case_col: str, time_col: str, activity_col: str, end: tuple) -> pd.Series:
+    activity, which = end
+    events = log if activity is None else log[log[activity_col] == activity]
+    return events.groupby(case_col, sort=False)[time_col].agg("min" if which == "first" else "max")
+
+
+def case_delays(
+    log: pd.DataFrame, case_col: str, time_col: str, activity_col: str, start: tuple, end: tuple, unit: str = "D"
+) -> pd.DataFrame:
+    """Per case, the time from `start` to `end`, each `(activity, "first" | "last")`; activity None means any event of the case.
+    Columns `case` and `delay` (in `unit`: "h", "D" or "W"). Only cases that have both ends; a negative delay means `end` came
+    before `start`."""
+    both = pd.concat(
+        {"start": _case_times(log, case_col, time_col, activity_col, start),
+         "end": _case_times(log, case_col, time_col, activity_col, end)}, axis=1, join="inner",
+    )
+    delay = (both["end"] - both["start"]) / UNITS[unit][1]
+    return pd.DataFrame({"case": both.index.to_numpy(), "delay": delay.to_numpy(dtype=float)})
+
+
+def delay_histogram(delays: pd.DataFrame, bins: int = 50, unit: str = "D") -> go.Figure:
+    """The delays ≥ 0, binned here (only the bars reach the browser). The title says how many negative delays are left out."""
+    kept = delays["delay"][delays["delay"] >= 0].to_numpy()
+    negative = int((delays["delay"] < 0).sum())
+    if len(kept):
+        counts, edges = np.histogram(kept, bins=bins)
+    else:
+        counts, edges = np.array([], dtype=int), np.array([0.0])
+    figure = go.Figure(go.Bar(
+        x=(edges[:-1] + edges[1:]) / 2, y=counts, width=np.diff(edges), marker_color="#2b7bba",
+        customdata=np.column_stack([edges[:-1], edges[1:]]),
+        hovertemplate="%{customdata[0]:.2f} – %{customdata[1]:.2f}: %{y} cases<extra></extra>",
+    ))
+    title = f"Delay of {len(kept):,} cases"
+    if negative:
+        title += f" ({negative:,} {'case' if negative == 1 else 'cases'} where the end came first left out)"
+    figure.update_layout(title=title, bargap=0.05, xaxis_title=f"Delay in {UNITS[unit][0]}", yaxis_title="Number of cases")
+    return figure
+
+
+def spectrum_segments(
+    log: pd.DataFrame, case_col: str, time_col: str, activity_col: str, source, target, unit: str = "D", limit: int = 2000
+) -> tuple[pd.DataFrame, int]:
+    """Per case: its first `source` event and the first `target` event at or after it, as times since the first event of the log
+    (in `unit`). Sorted by the source time; at most `limit` cases, taken evenly across them. Returns (segments, cases that have
+    the pair)."""
+    origin = log[time_col].min()
+    sources = log[log[activity_col] == source].groupby(case_col, sort=False)[time_col].min().rename("source")
+    targets = log.loc[log[activity_col] == target, [case_col, time_col]].rename(columns={time_col: "target"})
+    paired = targets.join(sources, on=case_col, how="inner")
+    # from an activity to itself: its next occurrence, not the same event again (which would only draw zero-length lines)
+    paired = paired[paired["target"] > paired["source"]] if source == target else paired[paired["target"] >= paired["source"]]
+    paired = paired.groupby(case_col, sort=False).agg(source=("source", "first"), target=("target", "min"))
+    length = UNITS[unit][1]
+    segments = pd.DataFrame({
+        "case": paired.index.to_numpy(),
+        "source_time": ((paired["source"] - origin) / length).to_numpy(dtype=float),
+        "target_time": ((paired["target"] - origin) / length).to_numpy(dtype=float),
+    }).sort_values(["source_time", "case"], ignore_index=True)
+    total = len(segments)
+    if total > limit:
+        segments = segments.iloc[np.linspace(0, total - 1, max(limit, 0)).round().astype(int)].reset_index(drop=True)
+    return segments, total
+
+
+def spectrum_figure(segments: pd.DataFrame, source, target, unit: str = "D") -> go.Figure:
+    """One line per case from the source (top) to the target (bottom), in one WebGL trace."""
+    count = len(segments)
+    x = np.empty(3 * count, dtype=object)
+    x[0::3], x[1::3] = segments["source_time"].to_numpy(), segments["target_time"].to_numpy()
+    y = np.tile(np.array([1, 0, None], dtype=object), count)
+    figure = go.Figure(go.Scattergl(x=x, y=y, mode="lines", line={"width": 1, "color": "rgba(43, 123, 186, 0.45)"}, hoverinfo="skip"))
+    figure.update_yaxes(tickvals=[0, 1], ticktext=[str(target), str(source)], range=[-0.1, 1.1])
+    figure.update_xaxes(title=f"Relative log time in {UNITS[unit][0]}", rangeslider_visible=True)
+    figure.update_layout(title=f"Performance spectrum: {source} → {target}", height=420)
+    return figure
+
+
+def activity_incidence(log: pd.DataFrame, case_col: str, activity_col: str) -> pd.DataFrame:
+    """How often each activity happens in each case (cases × activities)."""
+    table = log.groupby([case_col, activity_col], sort=True, observed=True).size().unstack(fill_value=0)
+    table.columns.name = None
+    return table
+
+
+def count_histogram(values: pd.Series, title: str) -> go.Figure:
+    """How many cases have each value (for example: how often an activity happens in a case)."""
+    counts = values.value_counts().sort_index()
+    figure = go.Figure(go.Bar(x=counts.index.to_list(), y=counts.to_numpy(), marker_color="#2b7bba"))
+    figure.update_layout(title=title, bargap=0.2, xaxis_title=str(values.name), yaxis_title="Number of cases")
+    return figure
