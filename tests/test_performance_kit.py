@@ -145,3 +145,46 @@ def test_a_spectrum_from_an_activity_to_itself_goes_to_its_next_occurrence(log):
     segments, total = pk.spectrum_segments(log, CASE, TIME, ACT, "A", "A")
     assert total == 1 and list(segments["case"]) == ["c1"]  # only c1 has A twice
     assert (segments["target_time"] > segments["source_time"]).all()
+
+
+
+ORIGIN = {"start": "2016-01-04 00:00+00:00", "unit": "D"}
+
+
+def test_filter_log_keeps_the_cases_that_lie_completely_inside_the_window(log):
+    assert set(pk.filter_log(log, CASE, TIME, window=[0, 7], origin=ORIGIN)[CASE]) == {"c1", "c2"}  # c3 starts on 11 Jan, 08:00
+    assert set(pk.filter_log(log, CASE, TIME, window=[0, 9], origin=ORIGIN)[CASE]) == {"c1", "c2", "c3"}
+    assert set(pk.filter_log(log, CASE, TIME, window=[1, 40], origin=ORIGIN)[CASE]) == {"c3", "c4"}  # c1 and c2 start before 5 Jan
+
+
+def test_filter_log_without_a_window_or_values_keeps_everything(log):
+    pd.testing.assert_frame_equal(pk.filter_log(log, CASE, TIME), log)
+    pd.testing.assert_frame_equal(pk.filter_log(log, CASE, TIME, column=ACT, values=[]), log)
+
+
+def test_filter_log_keeps_the_cases_with_one_of_the_values(log):
+    with_goal = log.assign(goal=log[CASE].map({"c1": "Car", "c2": "Home", "c3": "Car", "c4": "Boat"}))
+    kept = pk.filter_log(with_goal, CASE, TIME, column="goal", values=["Car", "Boat"])
+    assert set(kept[CASE]) == {"c1", "c3", "c4"} and len(kept) == 8
+
+
+def test_the_arrival_legend_lists_the_classes_from_the_top():
+    counts = pd.DataFrame({"period": pd.to_datetime(["2016-01-04"] * 2), "order_class": ["first", "last"], "events": [1, 2]})
+    figure = pk.arrival_figure(counts)
+    assert figure.layout.legend.traceorder == "normal"
+    assert [t.name for t in figure.data] == ["first", "middle", "last", "only"]
+
+
+def test_the_arrival_figure_coloured_by_activity_has_one_trace_per_activity_most_frequent_first(log):
+    counts = pk.arrival_counts(log, TIME, log[ACT], "W")
+    figure = pk.arrival_figure(counts, "By activity", legend_title="Activity")
+    assert [t.name for t in figure.data] == ["A", "C", "B"]  # A: 4 events, C: 3, B: 2
+    assert sum(sum(t.y) for t in figure.data) == len(log)
+
+
+def test_spectrum_segments_in_calendar_time(log):
+    segments, total = pk.spectrum_segments(log, CASE, TIME, ACT, "A", "C", unit=None)
+    assert total == 2
+    assert segments["source_time"].iloc[0] == pd.Timestamp("2016-01-04 08:00")  # naive UTC, as the other charts
+    figure = pk.spectrum_figure(segments, "A", "C", None)
+    assert figure.layout.xaxis.title.text == "Date"
