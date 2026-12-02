@@ -72,7 +72,7 @@ def test_the_notebook_passes_marimo_check():
 
 def test_the_notebook_runs_on_a_small_dhana_shaped_log(tmp_path):
     outputs, defined = run_copy(tmp_path)
-    for figure in ("arrival_chart", "activity_load_chart", "calendar_chart", "delay_chart", "spectrum_chart", "rework_chart"):
+    for figure in ("arrival_chart", "calendar_chart", "delay_chart", "spectrum_chart", "rework_chart"):
         assert defined[figure] is not None, figure
     assert len(defined["event_log"]) == len(small_dhana_log())
 
@@ -123,3 +123,73 @@ def test_the_activity_heatmap_has_its_own_activity_choice(tmp_path):
     chosen = defined["heatmap_activity"].value
     assert chosen in defined["activities_of"](defined["heatmap_column"])
     assert defined["calendar_chart"].layout.title.text.startswith(f"Occurrences of {chosen} ")
+
+
+def source():
+    return (NOTEBOOKS / NAME).read_text(encoding="utf8")
+
+
+def test_the_filters_at_the_top_keep_the_whole_log_by_default(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert list(defined["case_window_slider"].value) == [0, defined["time_frame"]["stop"]]
+    assert defined["filter_values"].value == []
+    assert len(defined["event_log"]) == len(defined["full_log"]) == len(small_dhana_log())
+
+
+def test_the_sections_come_in_the_agreed_order():
+    text = source()
+    headings = ["## Filter the Log", "## Event Tables", "## Rework Analysis", "### Case Arrival and Closure", "### Activity Heatmap",
+                "### Case Load", "### Delay Histogram", "### Performance Spectrum"]
+    places = [text.index(heading) for heading in headings]
+    assert places == sorted(places)
+    assert "### Activity Load" not in text and "activity_load_figure" not in text
+
+
+def test_rework_and_event_tables_are_tabs(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    text = source()
+    for name in ("Occurrences per case", "Most in one case", "Distribution",
+                 "Global Attributes", "Local Attributes", "Case Inspection", "Case Log", "Raw Events"):
+        assert f'"{name}"' in text
+    assert "max_columns=None" in text  # 62 activities with lifecycles: the table must not stop at 50 columns
+
+
+def test_the_arrival_chart_can_be_coloured_by_activity():
+    assert '"Activity with lifecycle"' in source() and "Colour by" in source()
+
+
+def test_the_case_load_has_no_timeline_of_its_own():
+    assert "mo.ui.date_range(" not in source()
+
+
+def test_the_spectrum_shows_calendar_time_by_default(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert defined["spectrum_chart"].layout.xaxis.title.text == "Date"
+
+
+def test_the_notebook_does_not_name_a_thesis():
+    assert "thesis" not in source().lower()
+    assert "thesis" not in (NOTEBOOKS / "04_lecture-performance.css").read_text(encoding="utf8").lower()
+    assert "Marcel Hollenstein" in source()
+
+
+def test_the_case_load_is_as_wide_as_the_other_charts():
+    css = (NOTEBOOKS / "04_lecture-performance.css").read_text(encoding="utf8")
+    section = css[css.index(".pa-section {"):]
+    assert "max-width" not in section[: section.index("}")]  # it stopped at 1320 px while the other charts fill the page
+
+
+
+def test_the_case_load_time_window_moves_through_the_periods_of_the_filtered_log(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    slider, periods = defined["window_slider"], defined["visible_periods"]
+    assert slider.stop == max(1, len(periods) - 1)
+    first, last = defined["selected_window"]
+    assert len(defined["displayed_periods"]) == last - first + 1
+    # the case load is built from the filtered log, so its periods lie inside the time frame kept at the top
+    log = defined["event_log"]
+    assert defined["original_log"].events.case_id.nunique() == log[ak.CASE_ID].nunique()
+
+def test_the_credit_is_brief():
+    assert "(case load visualization by Marcel Hollenstein)" in source() and "master project" not in source()
+

@@ -4,7 +4,8 @@ The course notebooks as a package students run on their own laptop: no Docker, n
 
 - `notebooks/`: `00_lecture-initial-analysis.py`, `01_assignment-initial-analysis.py`, `02_lecture-process-map.py` (maps of the
   DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, `04_lecture-performance.py` (performance analysis of the assignment log:
-  case arrival and closure, case load, activity load, calendar heatmap, cycle time, performance spectrum, rework; it records nothing,
+  a time frame and case filter, event tables, rework, case arrival and closure (by position or activity), activity heatmap, case
+  load, cycle time, performance spectrum; it records nothing,
   helpers in `lib/performance_kit.py`), and what they share
   (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The lecture notebooks record and save nothing and ask for no key; `04` reads the assignment log, so it needs the course code too. `marimo run` serves them as a gallery of apps, under the title each one sets
   (`app_title`). The two assignment notebooks read a log that is not public (see "The log that is not public").

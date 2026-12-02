@@ -24,9 +24,11 @@ def _(mo):
     mo.md(r"""
     # Performance Analysis
 
-    This notebook shows the patterns for performance analysis on the loan application event log of the assignments: when cases
-    arrive and close, how many cases are open over time (case load), how the load of one activity spreads over the days and the
-    calendar, how long it takes from one activity to another (cycle time) and how that changes over the log (performance spectrum).
+    This notebook shows the patterns for performance analysis on the loan application event log of the assignments. First narrow
+    the log (a time frame and a case attribute); everything below is drawn from what you keep: how often activities repeat in a
+    case (rework), the event tables, when cases arrive and close, how the events of one activity spread over the calendar, how
+    many cases are open over time (case load), how long it takes from one activity to another (cycle time) and how that changes
+    over the log (performance spectrum).
 
     Nothing is saved in this notebook. If marimo shows a message that something failed, or the page stops responding, reload the page.
     """)
@@ -51,14 +53,15 @@ def _():
         return Path.cwd()
 
     HERE = _folder_of_this_notebook()
-    # the helper modules (`lib/`) and the libraries that come with the notebooks (`vendor/`: the master-thesis case load)
+    # the helper modules (`lib/`) and the libraries that come with the notebooks (`vendor/`: the case load visualization)
     for _folder in (HERE / "lib", HERE / "vendor"):
         if str(_folder) not in _sys.path:
             _sys.path.insert(0, str(_folder))
+    import display_util as du
     import initial_analysis_kit as ak
     import performance_kit as pk
 
-    return HERE, ak, mo, pd, pk
+    return HERE, ak, du, mo, pd, pk
 
 
 @app.cell(hide_code=True)
@@ -82,13 +85,13 @@ def _(HERE, ak, mo):
     # The loan application log of the assignments (not public: the launcher fetches it with the course code)
     mo.stop(ak.log_is_missing(HERE), mo.callout(mo.md(ak.MISSING_LOG), kind="warn"))
     with mo.status.spinner(title="Loading the event log…"):
-        event_log = ak.load_event_log(HERE / ak.DHANA)
+        full_log = ak.load_event_log(HERE / ak.DHANA)
     CASE, ACTIVITY, TIME = ak.CASE_ID, ak.ACTIVITY, ak.TIMESTAMP
     mo.md(
-        f"The loan application log: **{event_log[CASE].nunique():,}** cases, **{len(event_log):,}** events, from "
-        f"{event_log[TIME].min():%d %b %Y} to {event_log[TIME].max():%d %b %Y}."
+        f"The loan application log: **{full_log[CASE].nunique():,}** cases, **{len(full_log):,}** events, from "
+        f"{full_log[TIME].min():%d %b %Y} to {full_log[TIME].max():%d %b %Y}."
     )
-    return ACTIVITY, CASE, TIME, event_log
+    return ACTIVITY, CASE, TIME, full_log
 
 
 @app.cell(hide_code=True)
@@ -106,17 +109,225 @@ def _(ACTIVITY, ak, event_log):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ## Filter the Log
+
+    Everything below is drawn from the log as filtered here. **Time frame**: only the cases that start and end inside it are kept
+    (as in the initial analysis), so no case is cut in half at the edges. **Cases with … one of**: keep only the cases with one of
+    the chosen values of a case attribute; choose no value to keep every case.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, CASE, TIME, ak, full_log, mo):
+    time_frame = ak.time_frame(full_log, CASE, TIME)
+    window_origin = ak.window_origin(time_frame)
+    case_window_slider = mo.ui.range_slider(
+        start=0, stop=time_frame["stop"], step=1, value=[0, time_frame["stop"]],
+        label=f"Time frame in {'days' if time_frame['unit'] == 'D' else 'hours'} after {time_frame['start']:%d %b %Y}",
+        full_width=True, debounce=True,
+    )
+    # the case attributes with a handful of values (a loan goal, an application type), not the ones that differ in every case
+    case_attributes = [
+        column for column in ak.classify_attributes(full_log, CASE, ACTIVITY, TIME)["case_features"]
+        if full_log[column].nunique() <= 50
+    ]
+    filter_column = mo.ui.dropdown(
+        options=case_attributes, value=case_attributes[0] if case_attributes else None, label="Cases with"
+    )
+    return case_window_slider, filter_column, time_frame, window_origin
+
+
+@app.cell(hide_code=True)
+def _(case_window_slider, filter_column, full_log, mo):
+    _values = full_log[filter_column.value].dropna().unique() if filter_column.value else []
+    filter_values = mo.ui.multiselect(options={str(value): value for value in sorted(_values, key=str)}, label="one of")
+    mo.vstack([case_window_slider, mo.hstack([filter_column, filter_values], justify="start", gap=2)])
+    return (filter_values,)
+
+
+@app.cell(hide_code=True)
+def _(CASE, TIME, ak, case_window_slider, filter_column, filter_values, full_log, mo, pk, time_frame, window_origin):
+    event_log = pk.filter_log(
+        full_log, CASE, TIME, window=ak.time_frame_window(case_window_slider.value, time_frame["stop"]), origin=window_origin,
+        column=filter_column.value, values=list(filter_values.value),
+    )
+    mo.stop(
+        event_log.empty,
+        mo.callout(mo.md("No case is left: widen the time frame or choose other values."), kind="warn"),
+    )
+    mo.md(
+        f"Kept **{event_log[CASE].nunique():,}** of {full_log[CASE].nunique():,} cases (**{len(event_log):,}** events), from "
+        f"{event_log[TIME].min():%d %b %Y} to {event_log[TIME].max():%d %b %Y}."
+    )
+    return (event_log,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Event Tables
+
+    The tables of the initial analysis, for the log as filtered above. **Global Attributes**: the attributes every activity fills.
+    **Local Attributes**: the attributes common to the schemas of the chosen activities. **Case Inspection**: all events of one
+    case; use the column menu of the table to freeze the columns you want to keep in view. **Case Log**: one row per case.
+    **Raw Events**: the whole log.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, CASE, TIME, ak, event_log, mo):
+    attribute_classes = ak.classify_attributes(event_log, CASE, ACTIVITY, TIME)
+    case_log = ak.build_case_log(event_log, CASE, ACTIVITY, TIME, attribute_classes["case_features"])
+    events_tab = mo.ui.tabs({_name: "" for _name in (
+        "Global Attributes", "Local Attributes", "Case Inspection", "Case Log", "Raw Events")})
+    events_tab
+    return attribute_classes, case_log, events_tab
+
+
+@app.cell(hide_code=True)
+def _(attribute_classes, du, event_log, events_tab):
+    _columns = [
+        column for column in attribute_classes["mandatory"] + attribute_classes["standard"]
+        if column not in attribute_classes["case_features"]
+    ]
+    du.table(event_log[_columns], page_size=15) if events_tab.value == "Global Attributes" else None
+    return
+
+
+@app.cell(hide_code=True)
+def _(attribute_classes, mo):
+    _activities = attribute_classes["activity_list"]
+    activity_multiselect = mo.ui.multiselect(
+        options=_activities, value=_activities[:1], label="Select activities to see local attributes"
+    )
+    hide_case_features_checkbox = mo.ui.checkbox(label="Hide attributes that are also case-level attributes")
+    return activity_multiselect, hide_case_features_checkbox
+
+
+@app.cell(hide_code=True)
+def _(activity_multiselect, ak, attribute_classes, du, event_log, events_tab, hide_case_features_checkbox, mo):
+    _shown = None
+    if events_tab.value == "Local Attributes":
+        _table = ak.local_attribute_view(
+            event_log, list(activity_multiselect.value), attribute_classes, bool(hide_case_features_checkbox.value)
+        )
+        _shown = mo.vstack([
+            activity_multiselect, hide_case_features_checkbox,
+            du.table(_table, page_size=15) if activity_multiselect.value else mo.md("_No activities selected._"),
+        ])
+    _shown
+    return
+
+
+@app.cell(hide_code=True)
+def _(CASE, event_log, mo):
+    _cases = sorted(str(case) for case in event_log[CASE].unique())
+    inspected_case = mo.ui.dropdown(options=_cases, value=_cases[0], label="Select case", searchable=True)
+    return (inspected_case,)
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, CASE, TIME, du, event_log, events_tab, inspected_case, mo):
+    _shown = None
+    if events_tab.value == "Case Inspection":
+        _events = event_log[event_log[CASE].astype(str) == inspected_case.value]
+        _first = [CASE, ACTIVITY, TIME]
+        _shown = mo.vstack([
+            inspected_case,
+            du.table(_events[_first + [c for c in _events.columns if c not in _first]], page_size=20, max_columns=None),
+        ])
+    _shown
+    return
+
+
+@app.cell(hide_code=True)
+def _(case_log, du, events_tab):
+    du.table(case_log, page_size=15) if events_tab.value == "Case Log" else None
+    return
+
+
+@app.cell(hide_code=True)
+def _(du, event_log, events_tab):
+    du.table(event_log, page_size=15, max_columns=None) if events_tab.value == "Raw Events" else None
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Rework Analysis
+
+    How often each activity happens in each case. Tick the checkbox to include the lifecycle transition in the activity.
+    **Occurrences per case**: one row per case, one column per activity; sort or filter it to find cases with a high or a specific
+    number of repetitions. **Most in one case**: the highest number of occurrences of each activity in one case.
+    **Distribution**: how many cases have an activity once, twice, and so on.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    rework_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
+    rework_lifecycle
+    return (rework_lifecycle,)
+
+
+@app.cell(hide_code=True)
+def _(CASE, activity_column, event_log, mo, pk, rework_lifecycle):
+    incidence = pk.activity_incidence(event_log, CASE, activity_column(rework_lifecycle.value))
+    # one strip; what a tab shows is drawn by a cell of its own below (one table per cell, as in the initial analysis)
+    rework_tab = mo.ui.tabs({_name: "" for _name in ("Occurrences per case", "Most in one case", "Distribution")})
+    rework_tab
+    return incidence, rework_tab
+
+
+@app.cell(hide_code=True)
+def _(du, incidence, rework_tab):
+    du.table(
+        incidence.reset_index(), page_size=10, max_columns=None, label="Occurrences of each activity per case"
+    ) if rework_tab.value == "Occurrences per case" else None
+    return
+
+
+@app.cell(hide_code=True)
+def _(du, incidence, rework_tab):
+    du.table(
+        incidence.max().rename("most in one case").rename_axis("activity").reset_index(), page_size=10
+    ) if rework_tab.value == "Most in one case" else None
+    return
+
+
+@app.cell(hide_code=True)
+def _(incidence, mo):
+    _columns = list(incidence.columns)
+    rework_activity = mo.ui.dropdown(options=_columns, value=_columns[0], label="Select activity", searchable=True)
+    return (rework_activity,)
+
+
+@app.cell(hide_code=True)
+def _(incidence, mo, pk, rework_activity, rework_tab):
+    rework_chart = pk.count_histogram(incidence[rework_activity.value], f"How often {rework_activity.value} happens in a case")
+    mo.vstack([rework_activity, rework_chart]) if rework_tab.value == "Distribution" else None
+    return (rework_chart,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Load and Demand Analysis
 
     ### Case Arrival and Closure
 
-    Each event is counted in the period it happened, coloured by where it stands: the **first** event of its case (the case
-    arrives), a **middle** one, the **last** one (the case closes) or the **only** one. Click an entry of the legend to hide or
-    show it.
+    Each event is counted in the period it happened. **Colour by position in case**: coloured by where it stands, the **first**
+    event of its case (the case arrives), a **middle** one, the **last** one (the case closes) or the **only** one. With
+    **Position of an event among** set to a column (for example the activity, or the lifecycle state on/off), an event's position
+    is counted among the events of its case with the same value of that column: **first** is then the moment a case first reaches
+    that activity or state. **Only the value** narrows the chart to one value of that column.
 
-    With **Position of an event among** set to a column (for example the activity, or the lifecycle state on/off), an event's
-    position is counted among the events of its case with the same value of that column: **first** is then the moment a case
-    first reaches that activity or state. **Only the value** narrows the chart to one value of that column.
+    **Colour by activity** (or activity with lifecycle): one colour per activity, most frequent first. Click an entry of the
+    legend to hide or show it; double-click it to see only that activity, for example per day to see the load of one activity.
     """)
     return
 
@@ -130,35 +341,104 @@ def _(ACTIVITY, ak, event_log, mo):
     _options = {"the case": ""} | {column: column for column in dict.fromkeys(_columns) if column in event_log.columns}
     arrival_column = mo.ui.dropdown(options=_options, value="the case", label="Position of an event among")
     arrival_period = mo.ui.dropdown(options={"Day": "D", "Week": "W", "Month": "MS"}, value="Week", label="Period")
-    return arrival_column, arrival_period
+    arrival_colour = mo.ui.dropdown(
+        options=["Position in case", "Activity", "Activity with lifecycle"], value="Position in case", label="Colour by"
+    )
+    return arrival_colour, arrival_column, arrival_period
 
 
 @app.cell(hide_code=True)
-def _(activities_of, arrival_column, arrival_period, mo):
+def _(activities_of, arrival_colour, arrival_column, arrival_period, mo):
     arrival_value = mo.ui.dropdown(
         options=activities_of(arrival_column.value) if arrival_column.value else [],
         label="Only the value", searchable=True, allow_select_none=True, disabled=not arrival_column.value,
     )
-    mo.hstack([arrival_column, arrival_value, arrival_period], justify="start", gap=2)
+    _by_position = arrival_colour.value == "Position in case"
+    mo.hstack(
+        [arrival_colour, *([arrival_column, arrival_value] if _by_position else []), arrival_period], justify="start", gap=2
+    )
     return (arrival_value,)
 
 
 @app.cell(hide_code=True)
-def _(CASE, TIME, arrival_column, arrival_period, arrival_value, event_log, pk):
-    _by = arrival_column.value or None
-    _classes = pk.order_classes(event_log, CASE, TIME, by=_by)
-    _events = event_log
-    if _by and arrival_value.value is not None:
-        _keep = event_log[_by] == arrival_value.value
-        _events, _classes = event_log[_keep], _classes[_keep]
-    _title = "Number of events by position in case"
-    if _by:
-        _title = f"Number of events by position among the events of a case with the same {_by}"
-        if arrival_value.value is not None:
-            _title += f" ({arrival_value.value})"
-    arrival_chart = pk.arrival_figure(pk.arrival_counts(_events, TIME, _classes, arrival_period.value), _title)
+def _(
+    CASE,
+    TIME,
+    activity_column,
+    arrival_colour,
+    arrival_column,
+    arrival_period,
+    arrival_value,
+    event_log,
+    pk,
+):
+    if arrival_colour.value == "Position in case":
+        _by = arrival_column.value or None
+        _classes = pk.order_classes(event_log, CASE, TIME, by=_by)
+        _events = event_log
+        if _by and arrival_value.value is not None:
+            _keep = event_log[_by] == arrival_value.value
+            _events, _classes = event_log[_keep], _classes[_keep]
+        _title = "Number of events by position in case"
+        if _by:
+            _title = f"Number of events by position among the events of a case with the same {_by}"
+            if arrival_value.value is not None:
+                _title += f" ({arrival_value.value})"
+        arrival_chart = pk.arrival_figure(pk.arrival_counts(_events, TIME, _classes, arrival_period.value), _title)
+    else:
+        _column = activity_column(arrival_colour.value == "Activity with lifecycle")
+        arrival_chart = pk.arrival_figure(
+            pk.arrival_counts(event_log, TIME, event_log[_column], arrival_period.value),
+            f"Number of events by {arrival_colour.value.lower()}", legend_title="Activity",
+        )
     arrival_chart
     return (arrival_chart,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Activity Heatmap
+
+    The events of one activity per day, as a calendar: one grid per month, one row per week. Choose the activity and the year;
+    tick the checkbox to choose an activity together with its lifecycle transition. Days without events take the lowest colour of the scale.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    heatmap_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
+    heatmap_lifecycle
+    return (heatmap_lifecycle,)
+
+
+@app.cell(hide_code=True)
+def _(activities_of, activity_column, heatmap_lifecycle, mo):
+    heatmap_column = activity_column(heatmap_lifecycle.value)
+    _activities = activities_of(heatmap_column)
+    heatmap_activity = mo.ui.dropdown(options=_activities, value=_activities[0], label="Select activity", searchable=True)
+    return heatmap_activity, heatmap_column
+
+
+@app.cell(hide_code=True)
+def _(TIME, event_log, heatmap_activity, heatmap_column, mo, pk):
+    heatmap_per_day = pk.activity_day_counts(event_log, TIME, heatmap_column, heatmap_activity.value)
+    _years = [str(year) for year in pk.available_years(heatmap_per_day)]
+    mo.stop(not _years, mo.hstack([heatmap_activity, mo.md("The activity has no events.")], justify="start", gap=2))
+    calendar_year = mo.ui.dropdown(options=_years, value=_years[0], label="Select year")
+    calendar_log_scale = mo.ui.checkbox(label="Logarithmic colours", value=False)
+    mo.hstack([heatmap_activity, calendar_year, calendar_log_scale], justify="start", gap=2)
+    return calendar_log_scale, calendar_year, heatmap_per_day
+
+
+@app.cell(hide_code=True)
+def _(calendar_log_scale, calendar_year, heatmap_activity, heatmap_per_day, pk):
+    calendar_chart = pk.calendar_heatmap(
+        heatmap_per_day, int(calendar_year.value), f"Occurrences of {heatmap_activity.value}", log_scale=calendar_log_scale.value
+    )
+    calendar_chart
+    return (calendar_chart,)
 
 
 @app.cell(hide_code=True)
@@ -167,15 +447,16 @@ def _(mo):
     ### Case Load
 
     The number of active cases over time, grouped by the next recorded activity of each case
-    (the case load visualization of the master thesis by Marcel Hollenstein). Choose the activities to analyse, then click **Submit**;
-    the time window slider under the chart moves through the periods.
+    (case load visualization by Marcel Hollenstein). Choose the activities to analyse, then click **Submit**.
+    The chart covers the time frame chosen at the top of the notebook; the time window slider under the chart moves through its
+    periods.
     """)
     return
 
 
 @app.cell(hide_code=True)
 def _():
-    # The master-thesis case load (`process_analysis`, in vendor/: put on the path by the first cell)
+    # The case load visualization (`process_analysis`, in vendor/: put on the path by the first cell)
     from html import escape
 
     from process_analysis.activity_exclusions import ActivityExclusions
@@ -235,7 +516,7 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(ACTIVITY, CASE, TIME, ak, event_log, mo, prepare_log):
-    # The case load is computed from the loan application log loaded above (the thesis notebook chose a file and its columns here)
+    # The case load is computed from the loan application log loaded above (its own notebook chose a file and its columns here)
     with mo.status.spinner(title="Preparing the case load…"):
         original_log = prepare_log(
             event_log, case_column=CASE, activity_column=ACTIVITY, timestamp_column=TIME, lifecycle_column=ak.LIFECYCLE,
@@ -440,11 +721,8 @@ def _(mo, original_cache, original_log, reset_exclusions):
         options=["Hourly", "Daily", "Weekly", "Monthly"], value=_default_period,
         label="Period", full_width=True,
     )
-    date_range = mo.ui.date_range(
-        start=original_log.observation_start.date(), stop=original_log.observation_end.date(),
-        value=(original_log.observation_start.date(), original_log.observation_end.date()),
-        label="Period ending dates", full_width=True,
-    )
+    # the one timeline is the time frame at the top of the notebook: the case load covers all of the filtered log
+    date_range = (original_log.observation_start.date(), original_log.observation_end.date())
     return date_range, granularity
 
 
@@ -649,11 +927,11 @@ def _(
     time_axis,
 ):
     _time_filters = (
-        [hint("Each case starts at its first retained event.")] if relative_time else [date_range]
+        [hint("Each case starts at its first retained event.")] if relative_time else []
     )
     if relative_time and granularity.value == "Monthly":
         _time_filters.append(hint("Monthly uses fixed 30-day periods."))
-    # The thesis notebook shows these controls in the sidebar; here they sit above the chart of their section.
+    # Its own notebook shows these controls in the sidebar; here they sit above the chart of their section.
     section(mo.vstack([
         mo.hstack([time_axis, granularity, *_time_filters], justify="start", align="end", wrap=True, gap=1),
         activities,
@@ -748,7 +1026,7 @@ def _(color_activity, color_inputs, fold_color_inputs, hint, mo):
 @app.cell(hide_code=True)
 def _(date_range, filter_periods, granularity, make_window_slider, original_cache):
     calendar_periods = original_cache.periods(granularity.value)
-    calendar_visible_periods = filter_periods(calendar_periods, *date_range.value)
+    calendar_visible_periods = filter_periods(calendar_periods, *date_range)
     calendar_window_slider = make_window_slider(calendar_visible_periods, granularity.value)
     return calendar_periods, calendar_visible_periods, calendar_window_slider
 
@@ -916,7 +1194,7 @@ def _(color_panel, hint, mo):
             In Calendar time, bars count active cases at the next period boundary (UTC),
             either the next hour or the following midnight.
             Weeks run Monday–Sunday; the final incomplete period is omitted.
-            The date filter uses period ending dates.
+            The time frame at the top of the notebook sets the dates.
 
             In Relative time, each case starts at zero at its first retained event.
             Bars count active cases at the beginning of each elapsed period across all
@@ -936,91 +1214,10 @@ def _(color_panel, hint, mo):
             The activity list is alphabetical. Quick selects replace the selection
             with a group from the current dataset and update the chart immediately.
             Include all activities clears the activity filter. Reset view restores
-            the initial selection, time axis, dates, period, window and colors, and clears folds.
+            the initial selection, time axis, period, window and colors, and clears folds.
         """),
     }, multiple=True)
     return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### Activity Load
-
-    The number of events of one activity per day. Tick the checkbox to choose an activity together with its lifecycle
-    transition (for example only the start of a work item).
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    load_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
-    load_lifecycle
-    return (load_lifecycle,)
-
-
-@app.cell(hide_code=True)
-def _(activities_of, activity_column, load_lifecycle, mo):
-    load_column = activity_column(load_lifecycle.value)
-    _activities = activities_of(load_column)
-    load_activity = mo.ui.dropdown(options=_activities, value=_activities[0], label="Select activity", searchable=True)
-    load_activity
-    return load_activity, load_column
-
-
-@app.cell(hide_code=True)
-def _(TIME, event_log, load_activity, load_column, pk):
-    load_per_day = pk.activity_day_counts(event_log, TIME, load_column, load_activity.value)
-    activity_load_chart = pk.activity_load_figure(load_per_day, load_activity.value)
-    activity_load_chart
-    return activity_load_chart, load_per_day
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### Activity Heatmap
-
-    The events of one activity per day, as a calendar: one grid per month, one row per week. Choose the activity and the year;
-    tick the checkbox to choose an activity together with its lifecycle transition. Days without events take the lowest colour of the scale.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    heatmap_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
-    heatmap_lifecycle
-    return (heatmap_lifecycle,)
-
-
-@app.cell(hide_code=True)
-def _(activities_of, activity_column, heatmap_lifecycle, mo):
-    heatmap_column = activity_column(heatmap_lifecycle.value)
-    _activities = activities_of(heatmap_column)
-    heatmap_activity = mo.ui.dropdown(options=_activities, value=_activities[0], label="Select activity", searchable=True)
-    return heatmap_activity, heatmap_column
-
-
-@app.cell(hide_code=True)
-def _(TIME, event_log, heatmap_activity, heatmap_column, mo, pk):
-    heatmap_per_day = pk.activity_day_counts(event_log, TIME, heatmap_column, heatmap_activity.value)
-    _years = [str(year) for year in pk.available_years(heatmap_per_day)]
-    mo.stop(not _years, mo.hstack([heatmap_activity, mo.md("The activity has no events.")], justify="start", gap=2))
-    calendar_year = mo.ui.dropdown(options=_years, value=_years[0], label="Select year")
-    calendar_log_scale = mo.ui.checkbox(label="Logarithmic colours", value=False)
-    mo.hstack([heatmap_activity, calendar_year, calendar_log_scale], justify="start", gap=2)
-    return calendar_log_scale, calendar_year, heatmap_per_day
-
-
-@app.cell(hide_code=True)
-def _(calendar_log_scale, calendar_year, heatmap_activity, heatmap_per_day, pk):
-    calendar_chart = pk.calendar_heatmap(
-        heatmap_per_day, int(calendar_year.value), f"Occurrences of {heatmap_activity.value}", log_scale=calendar_log_scale.value
-    )
-    calendar_chart
-    return (calendar_chart,)
 
 
 @app.cell(hide_code=True)
@@ -1103,8 +1300,8 @@ def _(mo):
     ### Performance Spectrum
 
     One line per case, from its first occurrence of the **source** activity (top) to the first occurrence of the **target**
-    activity after it (bottom), placed on the relative log time: the time since the first event of the log. Steep lines are fast
-    cases, flat lines slow ones; how they change along the log shows how the performance between the two activities changes over
+    activity after it (bottom), placed on the calendar (or, with **Time axis**, on the relative log time: the time since the first
+    event of the log). Steep lines are fast cases, flat lines slow ones; how they change along the log shows how the performance between the two activities changes over
     time. Use the slider under the chart to zoom into a part of the log.
     """)
     return
@@ -1117,7 +1314,11 @@ def _(ACTIVITY, activities_of, mo):
     _target = "A_Pending" if "A_Pending" in _activities else _activities[-1]
     spectrum_source = mo.ui.dropdown(options=_activities, value=_source, label="Source activity", searchable=True)
     spectrum_target = mo.ui.dropdown(options=_activities, value=_target, label="Target activity", searchable=True)
-    spectrum_unit = mo.ui.dropdown(options={"hours": "h", "days": "D", "weeks": "W"}, value="days", label="Relative log time in")
+    spectrum_unit = mo.ui.dropdown(
+        options={"Calendar time": "", "Relative log time in hours": "h", "Relative log time in days": "D",
+                 "Relative log time in weeks": "W"},
+        value="Calendar time", label="Time axis",
+    )
     mo.hstack([spectrum_source, spectrum_target, spectrum_unit], justify="start", gap=2)
     return spectrum_source, spectrum_target, spectrum_unit
 
@@ -1151,90 +1352,15 @@ def _(
     spectrum_unit,
 ):
     _segments, _ = pk.spectrum_segments(
-        event_log, CASE, TIME, ACTIVITY, spectrum_source.value, spectrum_target.value, unit=spectrum_unit.value,
+        event_log, CASE, TIME, ACTIVITY, spectrum_source.value, spectrum_target.value, unit=spectrum_unit.value or None,
         limit=spectrum_limit.value,
     )
-    spectrum_chart = pk.spectrum_figure(_segments, spectrum_source.value, spectrum_target.value, spectrum_unit.value)
+    spectrum_chart = pk.spectrum_figure(_segments, spectrum_source.value, spectrum_target.value, spectrum_unit.value or None)
     mo.vstack([
         mo.md(f"Showing **{len(_segments):,}** of the **{spectrum_total:,}** cases that have both activities (spread evenly over the log)."),
         spectrum_chart,
     ])
     return (spectrum_chart,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## Rework Analysis
-
-    For each case, how often each activity happens in it. Tick the checkbox to include the lifecycle transition in the activity.
-    Use the table to find cases with a high or a specific number of repetitions of an activity.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    rework_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
-    rework_lifecycle
-    return (rework_lifecycle,)
-
-
-@app.cell(hide_code=True)
-def _(CASE, activity_column, event_log, mo, pk, rework_lifecycle):
-    incidence = pk.activity_incidence(event_log, CASE, activity_column(rework_lifecycle.value))
-    mo.ui.table(incidence.reset_index(), page_size=10, selection=None, label="Occurrences of each activity per case")
-    return (incidence,)
-
-
-@app.cell(hide_code=True)
-def _(incidence, mo):
-    mo.vstack([
-        mo.md("The highest number of occurrences of each activity in one case:"),
-        mo.ui.table(incidence.max().rename("most in one case").rename_axis("activity").reset_index(), page_size=10, selection=None),
-    ])
-    return
-
-
-@app.cell(hide_code=True)
-def _(incidence, mo):
-    _columns = list(incidence.columns)
-    rework_activity = mo.ui.dropdown(options=_columns, value=_columns[0], label="Select activity", searchable=True)
-    rework_activity
-    return (rework_activity,)
-
-
-@app.cell(hide_code=True)
-def _(incidence, pk, rework_activity):
-    rework_chart = pk.count_histogram(incidence[rework_activity.value], f"How often {rework_activity.value} happens in a case")
-    rework_chart
-    return (rework_chart,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## Case Inspection
-
-    All events of one case. Use the column menu of the table to freeze the columns you want to keep in view.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(CASE, event_log, mo):
-    _cases = sorted(str(case) for case in event_log[CASE].unique())
-    inspected_case = mo.ui.dropdown(options=_cases, value=_cases[0], label="Select case", searchable=True)
-    inspected_case
-    return (inspected_case,)
-
-
-@app.cell(hide_code=True)
-def _(ACTIVITY, CASE, TIME, event_log, inspected_case, mo):
-    _events = event_log[event_log[CASE] == inspected_case.value].sort_values(TIME, kind="stable")
-    _first = [CASE, ACTIVITY, TIME]
-    mo.ui.table(_events[_first + [c for c in _events.columns if c not in _first]], page_size=20, selection=None)
-    return
 
 
 if __name__ == "__main__":
