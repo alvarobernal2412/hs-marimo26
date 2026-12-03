@@ -97,3 +97,23 @@ def test_add_folded_activity_is_idempotent_and_keeps_the_rest(tmp_path):
     assert once.replace(b'\t\t\t<string key="folded_activity" value="Release"/>\r\n', b"").replace(b'\t\t\t<string key="folded_activity" value="CRP"/>\r\n', b"") == src
     mod.add_folded_activity(path)
     assert path.read_bytes() == once
+
+
+
+def test_xes_to_parquet_keeps_the_log(tmp_path):
+    import gzip
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("xes_to_parquet", Path(__file__).resolve().parents[1] / "build" / "xes_to_parquet.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    packed = tmp_path / "dfg-example.xes.gz"
+    packed.write_bytes(gzip.compress((DATA / "dfg-example.xes").read_bytes()))
+    assert mod.xes_to_parquet(packed, tmp_path / "dfg.parquet") == 13
+    pd.testing.assert_frame_equal(ak.read_log(tmp_path / "dfg.parquet"), ak.read_log(DATA / "dfg-example.xes"))
+
+
+def test_the_domestic_declarations_log_reads_through_the_kit():
+    log = ak.load_log(DATA / "DomesticDeclarations.parquet")
+    assert len(log) == 56437 and log[ak.CASE_ID].nunique() == 10500
+    assert {ak.ACTIVITY, ak.TIMESTAMP} <= set(log.columns) and ak.LIFECYCLE not in log.columns
