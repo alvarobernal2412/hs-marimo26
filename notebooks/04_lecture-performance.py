@@ -5,6 +5,8 @@
 #     "pandas>=3.1.0",
 #     "pyarrow>=15",
 #     "numpy",
+#     "altair>=5.5",
+#     "vegafusion>=2.0",
 #     "plotly>=7.1.0",
 #     "anywidget",
 # ]
@@ -24,7 +26,8 @@ def _(mo):
     mo.md(r"""
     # Performance Analysis
 
-    This notebook shows the patterns for performance analysis on the loan application event log of the assignments. First narrow
+    This notebook shows the patterns for performance analysis on an event log: the domestic declarations of the BPI Challenge
+    2020 or the Sepsis cases. Choose the log first, then narrow
     the log (a time frame and a case attribute); everything below is drawn from what you keep: how often activities repeat in a
     case (rework), the event tables, when cases arrive and close, how the events of one activity spread over the calendar, how
     many cases are open over time (case load), how long it takes from one activity to another (cycle time) and how that changes
@@ -40,8 +43,12 @@ def _():
     import sys as _sys
     from pathlib import Path
 
+    import altair as alt
     import marimo as mo
     import pandas as pd
+
+    # large tables are charted (marimo's Visualize and Explore tabs) by vegafusion instead of being capped at 5,000 rows
+    alt.data_transformers.enable("vegafusion")
 
     def _folder_of_this_notebook():
         try:
@@ -81,17 +88,34 @@ def _(ak, mo, stop_button):
 
 
 @app.cell(hide_code=True)
-def _(HERE, ak, mo):
-    # The loan application log of the assignments (not public: the launcher fetches it with the course code)
-    mo.stop(ak.log_is_missing(HERE), mo.callout(mo.md(ak.MISSING_LOG), kind="warn"))
+def _(mo):
+    # The event logs of this notebook (places in the notebooks folder, both public). Choosing another log draws everything below
+    # again for it.
+    LOGS = {
+        "Domestic declarations": "data/DomesticDeclarations.parquet",
+        "Sepsis cases": "data/SepsisCases2020EventLog.xes",
+    }
+    log_picker = mo.ui.dropdown(
+        options=LOGS, value="Domestic declarations", label="Choose an event log", allow_select_none=False,
+    )
+    log_picker
+    return LOGS, log_picker
+
+
+@app.cell(hide_code=True)
+def _(HERE, ak, log_picker, mo):
+    LOG_NAME = log_picker.selected_key
     with mo.status.spinner(title="Loading the event log…"):
-        full_log = ak.load_event_log(HERE / ak.DHANA)
+        _path = HERE / log_picker.value
+        full_log = ak.load_log(_path)
     CASE, ACTIVITY, TIME = ak.CASE_ID, ak.ACTIVITY, ak.TIMESTAMP
+    # the lifecycle choices are offered only for a log with a lifecycle (the domestic declarations have none)
+    HAS_LIFECYCLE = ak.ACTIVITY_EXTENDED in full_log.columns
     mo.md(
-        f"The loan application log: **{full_log[CASE].nunique():,}** cases, **{len(full_log):,}** events, from "
+        f"{LOG_NAME}: **{full_log[CASE].nunique():,}** cases, **{len(full_log):,}** events, from "
         f"{full_log[TIME].min():%d %b %Y} to {full_log[TIME].max():%d %b %Y}."
     )
-    return ACTIVITY, CASE, TIME, full_log
+    return ACTIVITY, CASE, HAS_LIFECYCLE, LOG_NAME, TIME, full_log
 
 
 @app.cell(hide_code=True)
@@ -112,14 +136,15 @@ def _(mo):
     ## Filter the Log
 
     Everything below is drawn from the log as filtered here. **Time frame**: only the cases that start and end inside it are kept
-    (as in the initial analysis), so no case is cut in half at the edges. **Cases with … one of**: keep only the cases with one of
-    the chosen values of a case attribute; choose no value to keep every case.
+    (as in the initial analysis), so no case is cut in half at the edges. **Case log**: one row per case of that time frame. Filter it
+    with the menu of a column (for example the amount of a declaration, or the age of a Sepsis patient): the rest of the notebook keeps only the cases the table keeps, as soon as the
+    filter changes.
     """)
     return
 
 
 @app.cell(hide_code=True)
-def _(ACTIVITY, CASE, TIME, ak, full_log, mo):
+def _(CASE, TIME, ak, full_log, mo):
     time_frame = ak.time_frame(full_log, CASE, TIME)
     window_origin = ak.window_origin(time_frame)
     case_window_slider = mo.ui.range_slider(
@@ -127,40 +152,53 @@ def _(ACTIVITY, CASE, TIME, ak, full_log, mo):
         label=f"Time frame in {'days' if time_frame['unit'] == 'D' else 'hours'} after {time_frame['start']:%d %b %Y}",
         full_width=True, debounce=True,
     )
-    # the case attributes with a handful of values (a loan goal, an application type), not the ones that differ in every case
-    case_attributes = [
-        column for column in ak.classify_attributes(full_log, CASE, ACTIVITY, TIME)["case_features"]
-        if full_log[column].nunique() <= 50
-    ]
-    filter_column = mo.ui.dropdown(
-        options=case_attributes, value=case_attributes[0] if case_attributes else None, label="Cases with"
-    )
-    return case_window_slider, filter_column, time_frame, window_origin
+    case_window_slider
+    return case_window_slider, time_frame, window_origin
 
 
 @app.cell(hide_code=True)
-def _(case_window_slider, filter_column, full_log, mo):
-    _values = full_log[filter_column.value].dropna().unique() if filter_column.value else []
-    filter_values = mo.ui.multiselect(options={str(value): value for value in sorted(_values, key=str)}, label="one of")
-    mo.vstack([case_window_slider, mo.hstack([filter_column, filter_values], justify="start", gap=2)])
-    return (filter_values,)
-
-
-@app.cell(hide_code=True)
-def _(CASE, TIME, ak, case_window_slider, filter_column, filter_values, full_log, mo, pk, time_frame, window_origin):
-    event_log = pk.filter_log(
+def _(CASE, TIME, ak, case_window_slider, full_log, mo, pk, time_frame, window_origin):
+    windowed_log = pk.filter_log(
         full_log, CASE, TIME, window=ak.time_frame_window(case_window_slider.value, time_frame["stop"]), origin=window_origin,
-        column=filter_column.value, values=list(filter_values.value),
     )
+    mo.stop(windowed_log.empty, mo.callout(mo.md("No case lies completely inside this time frame: widen it."), kind="warn"))
+    return (windowed_log,)
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, CASE, TIME, ak, windowed_log):
+    # the case log of the initial analysis
+    case_log = ak.build_case_log(
+        windowed_log, CASE, ACTIVITY, TIME, ak.classify_attributes(windowed_log, CASE, ACTIVITY, TIME)["case_features"]
+    ).reset_index()
+    return (case_log,)
+
+
+@app.cell(hide_code=True)
+def _(ak, case_log, du, mo):
+    # The column filters of the case log, as plain data: the rest of the notebook follows them as they change (`ak.follow_filters`).
+    # Made with the table: a new time frame makes a new table without filters, and the filter starts again from none.
+    get_case_filters, set_case_filters = mo.state([])
+    case_table = ak.follow_filters(du.table(case_log, page_size=5, label="Case log"), set_case_filters)
+    case_table
+    return case_table, get_case_filters
+
+
+@app.cell(hide_code=True)
+def _(CASE, TIME, ak, case_log, full_log, get_case_filters, mo, pk, windowed_log):
+    case_filters = get_case_filters()
+    kept_case_log = ak.filter_log(case_log, case_filters)
+    event_log = pk.filter_log(windowed_log, CASE, TIME, cases=kept_case_log[CASE]) if case_filters else windowed_log
     mo.stop(
         event_log.empty,
-        mo.callout(mo.md("No case is left: widen the time frame or choose other values."), kind="warn"),
+        mo.callout(mo.md("The filter keeps no case: change it in the case log."), kind="warn"),
     )
+    _filter = f" Filter: {ak.filter_words(case_filters)}." if case_filters else " No filter applied."
     mo.md(
         f"Kept **{event_log[CASE].nunique():,}** of {full_log[CASE].nunique():,} cases (**{len(event_log):,}** events), from "
-        f"{event_log[TIME].min():%d %b %Y} to {event_log[TIME].max():%d %b %Y}."
+        f"{event_log[TIME].min():%d %b %Y} to {event_log[TIME].max():%d %b %Y}.{_filter}"
     )
-    return (event_log,)
+    return case_filters, event_log, kept_case_log
 
 
 @app.cell(hide_code=True)
@@ -170,7 +208,7 @@ def _(mo):
 
     The tables of the initial analysis, for the log as filtered above. **Global Attributes**: the attributes every activity fills.
     **Local Attributes**: the attributes common to the schemas of the chosen activities. **Case Inspection**: all events of one
-    case; use the column menu of the table to freeze the columns you want to keep in view. **Case Log**: one row per case.
+    case; use the column menu of the table to freeze the columns you want to keep in view. **Case Log**: one row per case kept.
     **Raw Events**: the whole log.
     """)
     return
@@ -179,11 +217,10 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(ACTIVITY, CASE, TIME, ak, event_log, mo):
     attribute_classes = ak.classify_attributes(event_log, CASE, ACTIVITY, TIME)
-    case_log = ak.build_case_log(event_log, CASE, ACTIVITY, TIME, attribute_classes["case_features"])
     events_tab = mo.ui.tabs({_name: "" for _name in (
         "Global Attributes", "Local Attributes", "Case Inspection", "Case Log", "Raw Events")})
     events_tab
-    return attribute_classes, case_log, events_tab
+    return attribute_classes, events_tab
 
 
 @app.cell(hide_code=True)
@@ -243,8 +280,8 @@ def _(ACTIVITY, CASE, TIME, du, event_log, events_tab, inspected_case, mo):
 
 
 @app.cell(hide_code=True)
-def _(case_log, du, events_tab):
-    du.table(case_log, page_size=15) if events_tab.value == "Case Log" else None
+def _(du, events_tab, kept_case_log):
+    du.table(kept_case_log, page_size=15) if events_tab.value == "Case Log" else None
     return
 
 
@@ -268,9 +305,9 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(mo):
+def _(HAS_LIFECYCLE, mo):
     rework_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
-    rework_lifecycle
+    rework_lifecycle if HAS_LIFECYCLE else None
     return (rework_lifecycle,)
 
 
@@ -333,16 +370,18 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(ACTIVITY, ak, event_log, mo):
+def _(ACTIVITY, HAS_LIFECYCLE, ak, full_log, mo):
+    # made from the whole log, not the filtered one: a new filter keeps the choices made here
     _columns = [ACTIVITY, ak.ACTIVITY_EXTENDED, ak.LIFECYCLE_STATE, ak.LIFECYCLE] + [
-        column for column in event_log.columns
-        if column not in (ak.CASE_ID, ak.TIMESTAMP) and event_log[column].dtype == "string" and event_log[column].nunique() <= 50
+        column for column in full_log.columns
+        if column not in (ak.CASE_ID, ak.TIMESTAMP) and full_log[column].dtype == "string" and full_log[column].nunique() <= 50
     ]
-    _options = {"the case": ""} | {column: column for column in dict.fromkeys(_columns) if column in event_log.columns}
+    _options = {"the case": ""} | {column: column for column in dict.fromkeys(_columns) if column in full_log.columns}
     arrival_column = mo.ui.dropdown(options=_options, value="the case", label="Position of an event among")
     arrival_period = mo.ui.dropdown(options={"Day": "D", "Week": "W", "Month": "MS"}, value="Week", label="Period")
     arrival_colour = mo.ui.dropdown(
-        options=["Position in case", "Activity", "Activity with lifecycle"], value="Position in case", label="Colour by"
+        options=["Position in case", "Activity", *(["Activity with lifecycle"] if HAS_LIFECYCLE else [])],
+        value="Position in case", label="Colour by",
     )
     return arrival_colour, arrival_column, arrival_period
 
@@ -407,9 +446,9 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(mo):
+def _(HAS_LIFECYCLE, mo):
     heatmap_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
-    heatmap_lifecycle
+    heatmap_lifecycle if HAS_LIFECYCLE else None
     return (heatmap_lifecycle,)
 
 
@@ -459,7 +498,7 @@ def _():
     # The case load visualization (`process_analysis`, in vendor/: put on the path by the first cell)
     from html import escape
 
-    from process_analysis.activity_exclusions import ActivityExclusions
+    from case_load_kit import CaseLoadExclusions
     from process_analysis.activity_folding import activity_replacements, fold_activities
     from process_analysis.activity_picker import ActivityPicker
     from process_analysis.color_picker import ColorPicker
@@ -481,7 +520,7 @@ def _():
     )
 
     return (
-        ActivityExclusions,
+        CaseLoadExclusions,
         ActivityPicker,
         ColorPicker,
         activity_groups,
@@ -516,7 +555,7 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(ACTIVITY, CASE, TIME, ak, event_log, mo, prepare_log):
-    # The case load is computed from the loan application log loaded above (its own notebook chose a file and its columns here)
+    # The case load is computed from the log loaded above (its own notebook chose a file and its columns here)
     with mo.status.spinner(title="Preparing the case load…"):
         original_log = prepare_log(
             event_log, case_column=CASE, activity_column=ACTIVITY, timestamp_column=TIME, lifecycle_column=ak.LIFECYCLE,
@@ -525,9 +564,9 @@ def _(ACTIVITY, CASE, TIME, ak, event_log, mo, prepare_log):
 
 
 @app.cell(hide_code=True)
-def _(mo, original_log, section):
+def _(LOG_NAME, mo, original_log, section):
     section(mo.Html(
-        f'<div class="pa-source"><span>Loan application log</span>'
+        f'<div class="pa-source"><span>{LOG_NAME}</span>'
         f'<span>{original_log.events.case_id.nunique():,} cases · '
         f'{len(original_log.events):,} events</span></div>'
     ), "pa-overview")
@@ -535,14 +574,15 @@ def _(mo, original_log, section):
 
 
 @app.cell(hide_code=True)
-def _(ActivityExclusions, original_log):
-    original_cache = ActivityExclusions(original_log)
+def _(CaseLoadExclusions, original_log):
+    # a case counts from its first event, also when activities before its first selected one are left out (`lib/case_load_kit.py`)
+    original_cache = CaseLoadExclusions(original_log)
     return (original_cache,)
 
 
 @app.cell(hide_code=True)
-def _(ActivityExclusions, analysis_log, original_cache, original_log):
-    exclusion_cache = original_cache if analysis_log is original_log else ActivityExclusions(analysis_log)
+def _(CaseLoadExclusions, analysis_log, original_cache, original_log):
+    exclusion_cache = original_cache if analysis_log is original_log else CaseLoadExclusions(analysis_log)
     return (exclusion_cache,)
 
 
@@ -692,9 +732,8 @@ def _(escape, hint, mo, original_log, prepared, selected_activities):
         _names = ", ".join(prepared.activity_labels[a] for a in activities_without_waiting_time)
         selection_explanation = (
             f"No active time leads to these activities in the selected case sequences: {_names}. "
-            "A case starts at its first selected event, so no time before that event is counted. "
-            "Events at the same timestamp also add no active time. "
-            "If an earlier activity exists, include it to count time leading up to these activities."
+            "They are the first event of their cases (a case counts from its first event), "
+            "or they happen at the same timestamp as the event before them, which adds no active time."
         )
         selection_status = mo.vstack([
             selection_status, mo.callout(mo.Html(escape(selection_explanation)), kind="info"),
@@ -927,7 +966,7 @@ def _(
     time_axis,
 ):
     _time_filters = (
-        [hint("Each case starts at its first retained event.")] if relative_time else []
+        [hint("Each case starts at its first event.")] if relative_time else []
     )
     if relative_time and granularity.value == "Monthly":
         _time_filters.append(hint("Monthly uses fixed 30-day periods."))
@@ -1196,7 +1235,7 @@ def _(color_panel, hint, mo):
             Weeks run Monday–Sunday; the final incomplete period is omitted.
             The time frame at the top of the notebook sets the dates.
 
-            In Relative time, each case starts at zero at its first retained event.
+            In Relative time, each case starts at zero at its first event.
             Bars count active cases at the beginning of each elapsed period across all
             retained cases. Monthly uses 30-day periods. The slider changes the visible
             window in either view.
@@ -1204,8 +1243,8 @@ def _(color_panel, hint, mo):
             Colors show each case's next recorded activity among those selected.
             Removing an activity removes its events and rebuilds the case sequences.
             Edit the activity selection, then click Submit to update the chart.
-            Adding an earlier activity can create time leading up to an already
-            selected activity. The first retained event has no preceding time to count.
+            A case counts from its first event: the time before its first selected
+            activity is active time with that activity next.
             Repeated activities and lifecycle transitions remain in order.
             Cases count during [event time, next event time); the final event ends
             the observed lifetime. This is a retrospective view of the log.
@@ -1235,9 +1274,9 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(mo):
+def _(HAS_LIFECYCLE, mo):
     delay_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=False)
-    delay_lifecycle
+    delay_lifecycle if HAS_LIFECYCLE else None
     return (delay_lifecycle,)
 
 
@@ -1310,10 +1349,9 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(ACTIVITY, activities_of, mo):
     _activities = activities_of(ACTIVITY)
-    _source = "A_Submitted" if "A_Submitted" in _activities else _activities[0]
-    _target = "A_Pending" if "A_Pending" in _activities else _activities[-1]
-    spectrum_source = mo.ui.dropdown(options=_activities, value=_source, label="Source activity", searchable=True)
-    spectrum_target = mo.ui.dropdown(options=_activities, value=_target, label="Target activity", searchable=True)
+    # no pair is chosen for the student: the chart appears once a source and a target are chosen
+    spectrum_source = mo.ui.dropdown(options=_activities, label="Source activity", searchable=True)
+    spectrum_target = mo.ui.dropdown(options=_activities, label="Target activity", searchable=True)
     spectrum_unit = mo.ui.dropdown(
         options={"Calendar time": "", "Relative log time in hours": "h", "Relative log time in days": "D",
                  "Relative log time in weeks": "W"},
@@ -1325,6 +1363,10 @@ def _(ACTIVITY, activities_of, mo):
 
 @app.cell(hide_code=True)
 def _(ACTIVITY, CASE, TIME, event_log, mo, pk, spectrum_source, spectrum_target):
+    mo.stop(
+        spectrum_source.value is None or spectrum_target.value is None,
+        mo.md("_Choose a source and a target activity to draw the performance spectrum._"),
+    )
     _, spectrum_total = pk.spectrum_segments(event_log, CASE, TIME, ACTIVITY, spectrum_source.value, spectrum_target.value, limit=0)
     mo.stop(
         spectrum_total == 0,

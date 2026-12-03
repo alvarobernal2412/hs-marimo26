@@ -1,5 +1,5 @@
 """`04_lecture-performance.py`: the performance lecture, run as marimo runs a notebook as a script (`app.run`) on a copy of the
-notebooks folder with a small log shaped like the Dhana log (the real one is not public)."""
+notebooks folder with a small log in place of the domestic declarations (one log of the notebook's picker)."""
 import importlib.util
 import os
 import shutil
@@ -20,7 +20,7 @@ import initial_analysis_kit as ak  # noqa: E402
 pytest.importorskip("marimo")
 
 
-def small_dhana_log() -> pd.DataFrame:
+def small_log() -> pd.DataFrame:
     """Six cases over two years, with the Dhana columns the notebook uses."""
     traces = {
         "Application_1": ["A_Create Application", "A_Submitted", "W_Handle leads", "A_Concept", "A_Accepted", "O_Create Offer", "A_Pending"],
@@ -46,12 +46,16 @@ def small_dhana_log() -> pd.DataFrame:
     return log
 
 
-def run_copy(tmp_path, with_log=True):
-    """Copy the notebooks folder (without the private log), optionally write the small log, run 04 there."""
+DOMESTIC = "data/DomesticDeclarations.parquet"
+
+
+def run_copy(tmp_path, real=False):
+    """Copy the notebooks folder (without the private loan log and the big XES files), put the small log in place of the domestic
+    declarations unless `real`, run 04 there."""
     copy = tmp_path / "notebooks"
-    shutil.copytree(NOTEBOOKS, copy, ignore=shutil.ignore_patterns("*.parquet", "*.xes", "__pycache__", "__marimo__", "histories"))
-    if with_log:
-        small_dhana_log().to_parquet(copy / ak.DHANA)
+    shutil.copytree(NOTEBOOKS, copy, ignore=shutil.ignore_patterns(Path(ak.DHANA).name, "*.xes", "__pycache__", "__marimo__", "histories"))
+    if not real:
+        small_log().to_parquet(copy / DOMESTIC)
     warnings.filterwarnings("ignore")
     spec = importlib.util.spec_from_file_location("lecture_performance", copy / NAME)
     module = importlib.util.module_from_spec(spec)
@@ -70,18 +74,17 @@ def test_the_notebook_passes_marimo_check():
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-def test_the_notebook_runs_on_a_small_dhana_shaped_log(tmp_path):
+def test_the_notebook_runs_on_a_small_log(tmp_path):
     outputs, defined = run_copy(tmp_path)
-    for figure in ("arrival_chart", "calendar_chart", "delay_chart", "spectrum_chart", "rework_chart"):
+    for figure in ("arrival_chart", "calendar_chart", "delay_chart", "rework_chart"):
         assert defined[figure] is not None, figure
-    assert len(defined["event_log"]) == len(small_dhana_log())
+    assert len(defined["event_log"]) == len(small_log())
 
 
-def test_the_notebook_says_the_log_is_missing(tmp_path):
-    outputs, defined = run_copy(tmp_path, with_log=False)
-    shown = " ".join(str(getattr(o, "text", "")) for o in outputs)
-    assert "The course event log is not on this computer yet" in shown
-    assert "event_log" not in defined
+def test_the_notebook_has_nothing_of_the_loan_applications():
+    # the loan applications (and how each one ended, the A_/O_/W_ groups) are for the assignment, not this lecture
+    for word in ("DHANA", "MISSING_LOG", "load_event_log", "application_outcome", "ARRIVAL_GROUPS", "Loan application", "loan"):
+        assert word not in source(), word
 
 
 def test_the_notebook_records_nothing():
@@ -91,7 +94,7 @@ def test_the_notebook_records_nothing():
 
 def test_the_case_load_of_the_thesis_is_drawn_from_the_same_log(tmp_path):
     outputs, defined = run_copy(tmp_path)
-    assert defined["original_log"].events.case_id.nunique() == small_dhana_log()[ak.CASE_ID].nunique()
+    assert defined["original_log"].events.case_id.nunique() == small_log()[ak.CASE_ID].nunique()
     assert len(defined["figure"].data) > 0  # the thesis's case-load figure (one bar trace per selected activity)
     assert defined["selected_activities"]  # the five highest-ranked activities, as in the thesis notebook
 
@@ -132,8 +135,8 @@ def source():
 def test_the_filters_at_the_top_keep_the_whole_log_by_default(tmp_path):
     outputs, defined = run_copy(tmp_path)
     assert list(defined["case_window_slider"].value) == [0, defined["time_frame"]["stop"]]
-    assert defined["filter_values"].value == []
-    assert len(defined["event_log"]) == len(defined["full_log"]) == len(small_dhana_log())
+    assert defined["case_filters"] == []
+    assert len(defined["event_log"]) == len(defined["full_log"]) == len(small_log())
 
 
 def test_the_sections_come_in_the_agreed_order():
@@ -162,9 +165,11 @@ def test_the_case_load_has_no_timeline_of_its_own():
     assert "mo.ui.date_range(" not in source()
 
 
-def test_the_spectrum_shows_calendar_time_by_default(tmp_path):
+def test_the_spectrum_starts_without_activities_and_shows_calendar_time(tmp_path):
     outputs, defined = run_copy(tmp_path)
-    assert defined["spectrum_chart"].layout.xaxis.title.text == "Date"
+    assert defined["spectrum_source"].value is None and defined["spectrum_target"].value is None  # no answer given away
+    assert "spectrum_chart" not in defined  # drawn once both are chosen
+    assert defined["spectrum_unit"].value == ""  # calendar time
 
 
 def test_the_notebook_does_not_name_a_thesis():
@@ -193,3 +198,51 @@ def test_the_case_load_time_window_moves_through_the_periods_of_the_filtered_log
 def test_the_credit_is_brief():
     assert "(case load visualization by Marcel Hollenstein)" in source() and "master project" not in source()
 
+
+
+def test_the_log_is_filtered_through_a_case_log_table(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert "Cases with" not in source() and "filter_column" not in source()
+    case_log = defined["case_log"]
+    assert len(case_log) == small_log()[ak.CASE_ID].nunique()
+    assert defined["case_table"].data is not None
+    # the column filters, as plain data, followed as they change: no button to press
+    assert "ak.follow_filters(" in source() and "Apply filter" not in source()
+
+
+def test_the_arrival_chart_counts_every_event(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert "arrival_group" not in defined
+    assert sum(sum(trace.y) for trace in defined["arrival_chart"].data) == len(defined["event_log"])
+
+
+def test_the_case_load_counts_each_case_from_its_first_event():
+    assert "CaseLoadExclusions(" in source() and "ActivityExclusions(" not in source()
+    assert "first selected event" not in source() and "first retained event" not in source()
+
+
+def test_the_filter_is_described_in_words():
+    assert "ak.filter_words(case_filters)" in source() and "ak.filter_text(case_filters)" not in source()
+
+
+def test_large_tables_are_charted_by_vegafusion(tmp_path):
+    # marimo's Visualize and Explore tabs of the case log and the event tables would otherwise stop at 5,000 rows
+    assert '"vegafusion>=2.0"' in source() and '"altair>=5.5"' in source()
+    run_copy(tmp_path)
+    import altair as alt
+    assert alt.data_transformers.active == "vegafusion"
+
+
+
+def test_the_log_is_chosen_at_the_top_among_the_public_logs(tmp_path):
+    outputs, defined = run_copy(tmp_path)
+    assert defined["LOGS"] == {"Domestic declarations": DOMESTIC, "Sepsis cases": "data/SepsisCases2020EventLog.xes"}
+    assert defined["log_picker"].value == DOMESTIC and defined["LOG_NAME"] == "Domestic declarations"
+
+
+def test_the_notebook_runs_on_the_domestic_declarations(tmp_path):
+    outputs, defined = run_copy(tmp_path, real=True)
+    assert defined["full_log"][ak.CASE_ID].nunique() == 10500
+    assert not defined["HAS_LIFECYCLE"] and "Activity with lifecycle" not in defined["arrival_colour"].options
+    for figure in ("arrival_chart", "calendar_chart", "delay_chart", "rework_chart", "figure"):
+        assert defined[figure] is not None, figure

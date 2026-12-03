@@ -3,7 +3,7 @@
 The course notebooks as a package students run on their own laptop: no Docker, no install, no terminal.
 
 - `notebooks/`: `00_lecture-initial-analysis.py`, `01_assignment-initial-analysis.py`, `02_lecture-process-map.py` (maps of the
-  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, `04_lecture-performance.py` (performance analysis of the assignment log:
+  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, `04_lecture-performance.py` (performance analysis of the domestic declarations or the Sepsis log, picked in a dropdown:
   a time frame and case filter, event tables, rework, case arrival and closure (by position or activity), activity heatmap, case
   load, cycle time, performance spectrum; it records nothing,
   helpers in `lib/performance_kit.py`), and what they share
