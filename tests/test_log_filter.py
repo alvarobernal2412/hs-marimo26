@@ -344,3 +344,52 @@ def test_a_table_outside_a_running_notebook_is_never_marked():
     table = ak.watch_filters(mo.ui.table(_log(), page_size=5))
     _search(table, _request(ak.case_filter(["c2"])))
     assert ak.table_was_filtered(table) is False
+
+
+def test_following_a_table_reports_each_change_of_its_filters(cell):
+    seen = []
+    table = ak.follow_filters(mo.ui.table(_log(), page_size=5), seen.append)
+    _page(cell, table, _request())  # rows without a filter: nothing changed
+    _page(cell, table, _request(query="c1"))  # the search box is no filter
+    assert seen == []
+    _page(cell, table, _request(ak.case_filter(["c2"])))
+    _page(cell, table, _request(ak.case_filter(["c2"])))  # another page of the same filter: no change
+    _page(cell, table, _request())  # cleared
+    assert seen == [ak.case_filter(["c2"]), []]
+
+
+def test_following_twice_reports_once(cell):
+    seen = []
+    table = mo.ui.table(_log(), page_size=5)
+    ak.follow_filters(ak.follow_filters(table, seen.append), seen.append)
+    _page(cell, table, _request(ak.case_filter(["c2"])))
+    assert seen == [ak.case_filter(["c2"])]
+
+
+def test_a_followed_table_outside_a_running_notebook_reports_nothing():
+    seen = []
+    table = ak.follow_filters(mo.ui.table(_log(), page_size=5), seen.append)
+    _search(table, _request(ak.case_filter(["c2"])))
+    assert seen == []
+
+
+def test_a_reported_change_asks_marimo_to_run_the_cells_that_read_it(cell):
+    # marimo answers the page inside the table's cell, where a state set there is only queued: the queue must be run
+    class Kernel:
+        state_updates = {}
+        runs = 0
+
+        def _execute_stale_cells_callback(self):
+            Kernel.runs += 1
+
+    cell._kernel = Kernel()
+
+    def on_change(filters):
+        Kernel.state_updates = {"filters": filters}  # what a mo.state setter does in a cell
+        cell._kernel.state_updates = Kernel.state_updates
+
+    table = ak.follow_filters(mo.ui.table(_log(), page_size=5), on_change)
+    _page(cell, table, _request())
+    assert Kernel.runs == 0
+    _page(cell, table, _request(ak.case_filter(["c2"])))
+    assert Kernel.runs == 1

@@ -723,6 +723,51 @@ def watch_filters(table):
     return table
 
 
+def follow_filters(table, on_change):
+    """`table` (a `mo.ui.table`), calling `on_change(filters)` each time the student changes its column filters, with the filters as
+    `table_filters` gives them (plain data, [] when cleared). The table's own value is the selected rows, so filtering it reruns no
+    cell: a notebook passes a `mo.state` setter here to make the rest of the notebook follow the filter at once.
+
+    The page asks the table's "search" function for its rows after each change of a filter; it is wrapped once (as in
+    `watch_filters`). Outside a running notebook there is no such function and nothing is reported."""
+    try:
+        from marimo._runtime.context import get_context
+
+        function = get_context().function_registry.get_function(table._id, "search")
+    except Exception:
+        function = None
+    if function is not None and not getattr(function, "_followed", False):
+        search = function.function
+        last = {"filters": table_filters(table)}
+
+        def followed(args):
+            response = search(args)
+            filters = table_filters(table)
+            if filters != last["filters"]:
+                last["filters"] = filters
+                on_change(filters)
+                _run_queued_state_updates()
+            return response
+
+        function.function = followed
+        function._followed = True
+    return table
+
+
+def _run_queued_state_updates() -> None:
+    """marimo answers a request of the page inside the cell of its element, and there a `mo.state` setter only queues its update
+    (it is run after the cell); after a request nothing runs it. Ask marimo to run the stale cells, which runs the queue: the cells
+    that read the state. (marimo 0.25: `Kernel.state_updates`, `Kernel._execute_stale_cells_callback`.) Nothing without a kernel."""
+    try:
+        from marimo._runtime.context import get_context
+
+        kernel = getattr(get_context(), "_kernel", None)
+        if kernel is not None and kernel.state_updates:
+            kernel._execute_stale_cells_callback()
+    except Exception:
+        pass
+
+
 def table_was_filtered(table) -> bool:
     """Whether the student has filtered `table` in this session (see `watch_filters`); it stays true after the filters are cleared."""
     return bool(getattr(table, "_filtered_here", False))
