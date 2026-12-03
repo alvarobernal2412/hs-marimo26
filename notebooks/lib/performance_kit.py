@@ -76,11 +76,13 @@ def arrival_figure(
 
 
 def filter_log(
-    log: pd.DataFrame, case_col: str, time_col: str, window=None, origin: dict | None = None, column: str | None = None, values=()
+    log: pd.DataFrame, case_col: str, time_col: str, window=None, origin: dict | None = None, column: str | None = None, values=(),
+    cases=None,
 ) -> pd.DataFrame:
     """The events of the cases that lie completely inside `window` (a [from, to] in `origin["unit"]` counted from
     `origin["start"]`, as the time-frame slider of the initial analysis) and, when `values` is not empty, that have one of `values`
-    in `column` (a case-level attribute). None or no values keep everything."""
+    in `column` (a case-level attribute), and, when `cases` is given, whose case id is one of `cases` (the cases a filtered case
+    log kept). None or no values keep everything."""
     keep = pd.Series(True, index=log.index)
     if window is not None and origin:
         start = pd.Timestamp(origin["start"]) + pd.Timedelta(window[0], origin["unit"])
@@ -90,6 +92,8 @@ def filter_log(
     if column is not None and len(values):
         cases = log.loc[log[column].isin(list(values)), case_col].unique()
         keep &= log[case_col].isin(cases)
+    if cases is not None:
+        keep &= log[case_col].isin(list(cases))
     return log if keep.all() else log[keep]
 
 
@@ -257,3 +261,22 @@ def count_histogram(values: pd.Series, title: str) -> go.Figure:
     figure = go.Figure(go.Bar(x=counts.index.to_list(), y=counts.to_numpy(), marker_color="#2b7bba"))
     figure.update_layout(title=title, bargap=0.2, xaxis_title=str(values.name), yaxis_title="Number of cases")
     return figure
+
+
+APPLICATION_OUTCOMES = ("A_Pending", "A_Denied", "A_Cancelled")
+
+
+def application_outcome(
+    log: pd.DataFrame, case_col: str, time_col: str, activity_col: str, outcomes=APPLICATION_OUTCOMES
+) -> pd.Series:
+    """Per case (indexed by the case id): the last of `outcomes` that happened in it (how the application ended), missing when
+    none did. Named `application_outcome`, a column for the case log."""
+    ends = log.loc[log[activity_col].isin(list(outcomes)), [case_col, time_col, activity_col]]
+    last = ends.sort_values(time_col, kind="stable").groupby(case_col, sort=False)[activity_col].last()
+    cases = pd.Index(log[case_col].unique(), name=case_col)
+    return last.reindex(cases).astype("string").rename("application_outcome")
+
+
+def with_prefix(activities, prefix: str) -> list:
+    """The activities whose name starts with `prefix` ("A_" applications, "O_" offers, "W_" workflow items; "" keeps all)."""
+    return [activity for activity in activities if str(activity).startswith(prefix)]

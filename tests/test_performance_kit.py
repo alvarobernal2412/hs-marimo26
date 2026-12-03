@@ -188,3 +188,24 @@ def test_spectrum_segments_in_calendar_time(log):
     assert segments["source_time"].iloc[0] == pd.Timestamp("2016-01-04 08:00")  # naive UTC, as the other charts
     figure = pk.spectrum_figure(segments, "A", "C", None)
     assert figure.layout.xaxis.title.text == "Date"
+
+
+def test_application_outcome_is_the_last_outcome_activity_of_each_case(log):
+    outcome = pk.application_outcome(log, CASE, TIME, ACT, outcomes=("B", "C"))
+    assert outcome.to_dict() == {"c1": "C", "c2": "B", "c3": "C", "c4": "C"}
+    assert outcome.name == "application_outcome"
+
+
+def test_application_outcome_is_missing_for_a_case_without_one(log):
+    outcome = pk.application_outcome(log, CASE, TIME, ACT, outcomes=("B",))
+    assert outcome["c2"] == "B" and outcome["c1"] == "B" and pd.isna(outcome["c3"]) and pd.isna(outcome["c4"])
+
+
+def test_activities_with_prefix():
+    assert pk.with_prefix(["A_x", "O_y", "W_z", "A_w"], "A_") == ["A_x", "A_w"]
+    assert pk.with_prefix(["A_x", "O_y"], "") == ["A_x", "O_y"]
+
+
+def test_filter_log_keeps_the_given_cases(log):
+    assert set(pk.filter_log(log, CASE, TIME, cases=["c2", "c4"])[CASE]) == {"c2", "c4"}
+    pd.testing.assert_frame_equal(pk.filter_log(log, CASE, TIME, cases=None), log)
