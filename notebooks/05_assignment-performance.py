@@ -909,7 +909,7 @@ def _(
             _classes = pk.order_classes(event_log, CASE, TIME, by=_by)
             _title = "Number of events by position in case"
             if _by:
-                _title = f"Number of events by position among the events of a case with the same {_by}"
+                _title = f"Number of events by position among the events of a case<br>with the same {_by}"
                 if _value is not None:
                     _keep, _title = (event_log[_by] == _value).fillna(False).astype(bool), f"{_title} ({_value})"
         else:
