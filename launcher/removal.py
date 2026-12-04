@@ -16,7 +16,10 @@ from pathlib import Path
 
 from coursefiles import SERVER
 
-NOTEBOOKS: dict[str, str] = {"initial-analysis": "01 Assignment - Initial Analysis", "map-explorer": "03 Assignment - Process Map"}
+NOTEBOOKS: dict[str, str] = {
+    "initial-analysis": "01 Assignment - Initial Analysis", "map-explorer": "03 Assignment - Process Map",
+    "performance": "05 Assignment - Performance Analysis",
+}
 
 
 def local_folder(state: Path, key: str, notebook: str) -> Path:

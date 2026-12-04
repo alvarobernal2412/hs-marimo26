@@ -62,19 +62,19 @@ IF YOU CLOSE THE LAPTOP, IT GOES TO SLEEP, OR IT SHUTS DOWN
 
 THE COURSE CODE
 ---------------
-The two assignment notebooks work on an event log that is not public, so it is not part of what you installed.
+The assignment notebooks work on an event log that is not public, so it is not part of what you installed.
 The first time you start, a page asks for the course code your teachers gave you (the same code for everyone)
 and downloads the event log to this computer. You do this once.
-- "Not now", or no internet: the notebooks still start. The two lecture notebooks work; the two assignment
+- "Not now", or no internet: the notebooks still start. The lecture notebooks work; the assignment
   notebooks tell you that the event log is missing. Double-click Start again and the page comes back.
 - Please do not pass the event log or the course code on to anyone outside the course.
 
 
 YOUR KEY
 --------
-If you share your analyses (see below), "01 Assignment - Initial Analysis" and "03 Assignment - Process Map" ask for
-your anonymous key. Each group has one key: only ONE of you opens the key link your teachers give you, presses Copy,
-and each member uses that key. Opening the link again in the same browser shows the same key. Paste it once in the notebook.
+If you share your analyses (see below), "01 Assignment - Initial Analysis", "03 Assignment - Process Map" and
+"05 Assignment - Performance Analysis" ask for your anonymous key. Each group has one key:
+only ONE of you opens the key link your teachers give you, presses Copy, and each member uses that key. Opening the link again in the same browser shows the same key. Paste it once in the notebook.
 Your work is saved under it and comes back whenever you use the same key, on any computer.
 The key is not the course code: the course code is the same for everyone, the key belongs to your group.
 
@@ -96,7 +96,7 @@ Use this only when your teachers tell you to, for example when something went wr
 1. Close the window of the notebooks first (the one that opened when you started them).
 2. Double-click "Remove-my-data" (Remove-my-data.bat on Windows, Remove-my-data.command on a Mac, next to Start).
 3. On the page that opens, paste your key into the field "Your key", tick the notebook you want to clear ("01 Assignment - Initial Analysis",
-   "03 Assignment - Process Map", or both), press "Remove", then "Yes, remove it" to confirm.
+   "03 Assignment - Process Map", "05 Assignment - Performance Analysis", or several), press "Remove", then "Yes, remove it" to confirm.
 - The course server keeps a copy of that work for your teachers.
 - That notebook starts empty and keeps saving your work from then on.
 - The earlier copy on this computer is kept aside, not deleted.

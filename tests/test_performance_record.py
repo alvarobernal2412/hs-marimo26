@@ -340,6 +340,91 @@ def test_choice_only_gives_back_what_was_chosen():
     assert pr.choice() == {}
 
 
+# --- recording only what changed -------------------------------------------------------------------------------------------------
+
+
+def _changes(folder, fresh):
+    rt, adapter, _, _ = _session(folder, fresh)
+    return (rt, adapter, *pr.change_recorder(rt, adapter))
+
+
+def test_a_call_is_recorded_only_when_it_is_not_the_latest_of_its_name(tmp_path):
+    rt, _, record, state_of = _changes(tmp_path, True)
+    shown = record(["tab"], pr.choice, tab="A", name="events_tab")
+    first = state_of("tab")
+    record(["other"], pr.choice, tab="A", name="rework_tab")
+    assert record(["tab"], pr.choice, tab="A", name="events_tab") is shown and state_of("tab") == first  # the same result, the same state
+    assert _steps(rt) == ["events_tab", "rework_tab"]
+    record(["tab"], pr.choice, tab="B", name="events_tab")
+    record(["tab"], pr.choice, tab="B", name="events_tab")
+    record(["tab"], pr.choice, tab="A", name="events_tab")  # A again after B: a step, or opening the notebook again would show B
+    assert _steps(rt) == ["events_tab", "rework_tab", "events_tab", "events_tab"] and state_of("tab") != first
+
+    rt, adapter, record, state_of = _changes(tmp_path, False)
+    last = adapter.latest_state_id("events_tab")
+    record(["other"], pr.choice, tab="C", name="rework_tab")  # something new first
+    record(["tab"], pr.choice, tab="A", name="events_tab")  # still the latest of its name: `ak.analyst_recorder` would store it
+    assert _steps(rt)[4:] == ["rework_tab"] and state_of("tab") == last
+
+
+def test_frames_are_compared_whole_in_a_session(tmp_path):
+    rt, _, record, _ = _changes(tmp_path, True)
+    frame = pd.DataFrame({"n": range(500)})
+    changed = frame.assign(n=frame["n"].where(frame["n"] != 250, -1))
+    assert str(frame) == str(changed)  # what pmprov compares
+    record(["count"], len, frame, name="count")
+    record(["count"], len, frame.copy(), name="count")
+    record(["count"], len, changed, name="count")
+    assert _steps(rt) == ["count", "count"]
+
+
+def test_the_same_view_of_a_chart_that_was_drawn_again_is_a_new_step(tmp_path):
+    import plotly.graph_objects as go
+
+    def view_of_it(figure, view):
+        return figure
+
+    def draw(settings):
+        return go.Figure(go.Bar(x=[1], y=[1]))
+
+    rt, _, record, _ = _changes(tmp_path, True)
+    record(["seen"], view_of_it, record(["chart"], draw, "one", name="chart"), "{}", name="chart_view")
+    record(["chart"], draw, "two", name="chart")
+    rt, _, record, _ = _changes(tmp_path, False)
+    figure = record(["chart"], draw, "two", name="chart")
+    record(["seen"], view_of_it, figure, "{}", name="chart_view")
+    assert _steps(rt) == ["chart", "chart_view", "chart", "chart_view"]
+    rt, _, record, _ = _changes(tmp_path, False)
+    record(["seen"], view_of_it, record(["chart"], draw, "two", name="chart"), "{}", name="chart_view")
+    assert len(_steps(rt)) == 4
+
+
+def test_a_step_does_not_link_everything_made_before_it(tmp_path):
+    """pmprov writes a small file per known output at every step: without a limit, hundreds of steps take seconds each."""
+    rt, _, record, _ = _changes(tmp_path, True)
+    for number in range(12):
+        record(["rows"], lambda view: pd.DataFrame({"n": [view]}), number, name=f"table_{number % 2}")
+    assert len(rt._artifact_id_to_latest_state) == 2
+
+
+def test_a_view_of_a_table_that_was_drawn_with_a_view_keeps_both():
+    frame = messy()
+    start = {"filters": ak.case_filter(["A_Denied", "A_Pending"], "outcome"), "sort": [{"by": "events", "descending": True}], "query": "a_"}
+    view = {"filters": ak.case_filter(["A_Pending"], "outcome"), "sort": [{"by": "duration", "descending": False}], "query": "case_7"}
+    whole = pr._within(start, view)
+    assert whole["sort"] == [{"by": "duration", "descending": False}, {"by": "events", "descending": True}]
+    assert whole["searches"] == ["a_"] and whole["query"] == "case_7"
+    narrowed = pr.table_view(frame, pr.table_view_text(start))
+    assert list(pr.table_view(frame, pr.table_view_text(whole))[CASE]) == list(pr.table_view(narrowed, pr.table_view_text(view))[CASE]) == ["Case_7"]
+    assert pr._within(start, {}) == pr._view(start) and pr._within({}, view) == pr._view(view)
+    assert pr.table_words(pr.table_view_text(whole)).endswith('search "a_"; search "case_7"')
+
+
+def test_a_view_is_not_told_for_columns_the_table_does_not_have():
+    view = {"filters": ak.case_filter(["x"], "gone") + ak.case_filter(["y"], "here"), "sort": [{"by": "gone", "descending": True}], "query": ""}
+    assert pr._on_columns(view, ["here"]) == {"filters": ak.case_filter(["y"], "here"), "sort": [], "query": ""}
+
+
 # --- the case load chart ---------------------------------------------------------------------------------------------------------
 
 

@@ -11,6 +11,7 @@ values last. `table_view` gives the rows marimo's own table shows for it: it cal
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 from types import SimpleNamespace
 
@@ -23,6 +24,7 @@ import initial_analysis_kit as ak
 DIGEST = "_digest"  # sorts before every other (lower case) key, so it is in the first characters of a text
 _TEXT_ARGUMENTS = ("settings", "window_and_filter", "view")  # the arguments of recorded steps that are JSON text
 _NO_VIEW = {"filters": [], "sort": [], "query": ""}
+ROWS_STORED = 200  # how many rows of a table its step keeps
 
 
 # --- the text of a step --------------------------------------------------------------------------------------------------------
@@ -63,7 +65,32 @@ def _view(value) -> dict:
         for item in data.get("sort") or [] if isinstance(item, dict) and isinstance(item.get("by"), str)
     ] if isinstance(data.get("sort"), list) else []
     query = data.get("query")
-    return {"filters": ak._filters_from(data.get("filters")), "sort": sort, "query": query if isinstance(query, str) else ""}
+    view = {"filters": ak._filters_from(data.get("filters")), "sort": sort, "query": query if isinstance(query, str) else ""}
+    searches = data.get("searches")  # earlier searches, whose rows the search box searched again (`_within`)
+    searches = [text for text in searches if isinstance(text, str) and text] if isinstance(searches, list) else []
+    return {**view, "searches": searches} if searches else view
+
+
+def _within(start: dict, view: dict) -> dict:
+    """The view of the whole table when a table that was drawn with the rows of `start` is shown as `view`: what either keeps out is
+    out, and the newest sort comes first."""
+    start, view = _view(start), _view(view)
+    sorted_by = [item["by"] for item in view["sort"]]
+    return _view({
+        "filters": start["filters"] + [item for item in view["filters"] if item not in start["filters"]],
+        "sort": view["sort"] + [item for item in start["sort"] if item["by"] not in sorted_by],
+        "query": view["query"] or start["query"],
+        "searches": start.get("searches", []) + ([start["query"]] if start["query"] and view["query"] not in ("", start["query"]) else []),
+    })
+
+
+def _on_columns(view: dict, columns) -> dict:
+    """`view` without the filters and sorts of columns that the table does not have (the table ignores them)."""
+    columns = {str(column) for column in columns}
+    return _view({
+        **view, "sort": [item for item in view["sort"] if item["by"] in columns],
+        "filters": [item for item in view["filters"] if item.get("type") == "group" or item.get("column_id") in columns],
+    })
 
 
 def window_and_filter(window, origin: dict | None, view: dict) -> str:
@@ -106,6 +133,8 @@ def _as_displayed(frame: pd.DataFrame) -> pd.DataFrame:
 
 def _select(frame: pd.DataFrame, view: dict, sort: bool = True) -> pd.DataFrame:
     """The rows of `frame` that marimo's table shows for `view` (filters, search, and the sort when `sort`), as rows of `frame`."""
+    for earlier in view.get("searches", []):
+        frame = _select(frame, {"filters": [], "sort": [], "query": earlier})
     if not view["filters"] and not view["query"] and not (sort and view["sort"]):
         return frame
     apply, sort_args, get_table_manager, unwrap = _marimo_table()
@@ -119,7 +148,7 @@ def _select(frame: pd.DataFrame, view: dict, sort: bool = True) -> pd.DataFrame:
     return frame.iloc[shown.index.get_indexer(result.index)]
 
 
-def table_view(frame: pd.DataFrame, view: str, rows: int = 200) -> pd.DataFrame:
+def table_view(frame: pd.DataFrame, view: str, rows: int = ROWS_STORED) -> pd.DataFrame:
     """The first `rows` rows of `frame` as a table shows them for `view` (its JSON text): filtered (`ak.filter_log`'s conditions),
     searched and sorted by marimo's own code. A column the frame does not have is ignored, as the table ignores it."""
     return _select(frame, _view(view)).head(rows)
@@ -140,7 +169,8 @@ def table_words(view: str) -> str:
     """The view in plain English, for the line above a table: `application_outcome is A_Denied; sorted by duration, longest first;
     search "x"`. Empty text when nothing is set (or the text is not a view)."""
     view = _view(view)
-    parts = [ak.filter_words(view["filters"]), _words_of_sort(view["sort"]), f'search "{view["query"]}"' if view["query"] else ""]
+    searches = [f'search "{text}"' for text in (*view.get("searches", []), view["query"]) if text]
+    parts = [ak.filter_words(view["filters"]), _words_of_sort(view["sort"]), *searches]
     return "; ".join(part for part in parts if part)
 
 
@@ -219,3 +249,237 @@ def settings_of(adapter, step_name: str) -> dict:
         if name in params:
             return _read(params[name])
     return dict(params)
+
+
+# --- recording only what changed -----------------------------------------------------------------------------------------------
+
+
+def _same(a, b) -> bool:
+    if a is b:
+        return True
+    if type(a) is not type(b):
+        return False
+    try:
+        return bool(a.equals(b)) if isinstance(a, (pd.DataFrame, pd.Series)) else bool(a == b)
+    except Exception:
+        return False
+
+
+def change_recorder(rt, adapter):
+    """`(record, state_of)` as `ak.analyst_recorder` gives them, for a notebook whose cells run again and again: `record(targets,
+    function, *args, name=None, **kwargs)` stores a step only when the call is not the latest one of its name. The latest one can be
+    from this session (its result is then given again, the same object) or from the stored history (the function runs, and what it
+    gives belongs to the stored step). Going from A to B and back to A stores three steps. (`ak.analyst_recorder` stores every call
+    after the first new one: there a cell that runs again moves the step an annotation points at.)
+
+    A stored call is compared as pmprov does, by the first 200 characters of each argument: give a step a text that starts with its
+    digest (`step_text`) and says which data it is about. An argument that another step made (a chart) has to be older than the stored
+    step: the view of a chart that was drawn again since is a new step."""
+    from tracker.runtime import _param_fingerprint
+
+    order: dict = {}  # state id -> its place in the history
+    latest: dict = {}  # step name -> its latest step: state, fingerprint, and, once it ran in this session, its call and result
+    for step in ak._stored_steps(rt):
+        order[step["output_state_id"]] = len(order)
+        latest[step["func_name"]] = {"state": step["output_state_id"], "fingerprint": step["param_fingerprint"], "call": None, "result": None}
+    produced: dict = {}
+    # pmprov links everything a session made to each new step, one small file each: hundreds of steps would take seconds each. What a
+    # newer step of the same name has replaced is no longer linked (it stays in the history, with its own step).
+    artifacts = getattr(rt, "_artifact_id_to_latest_state", {})
+
+    def made_before(values, state) -> bool:
+        """Whether every one of `values` that a step of this session gave was made before `state`."""
+        return not any(
+            step["call"] is not None and step["result"] is value and order[step["state"]] > order[state]
+            for value in values if value is not None and not isinstance(value, (str, int, float)) for step in latest.values()
+        )
+
+    def is_known(known, args, kwargs) -> bool:
+        if not made_before([*args, *kwargs.values()], known["state"]):
+            return False
+        if known["call"] is None:
+            return known["fingerprint"] == _param_fingerprint(args, kwargs)
+        earlier, named = known["call"]
+        return (
+            len(earlier) == len(args) and named.keys() == kwargs.keys()
+            and all(_same(a, b) for a, b in zip(earlier, args)) and all(_same(named[key], kwargs[key]) for key in kwargs)
+        )
+
+    def record(targets, function, *args, name=None, **kwargs):
+        label, args = name or function.__name__, list(args)
+        known = latest.get(label)
+        if known is not None and is_known(known, args, kwargs):
+            if known["call"] is None:
+                known["result"] = function(*args, **kwargs)
+                known["call"] = (args, kwargs)
+        else:
+            had = set(artifacts)
+            result = rt.trace_step(
+                func=function, func_name=label, raw_line=f"{', '.join(targets)} = {label}(...)",
+                args=args, kwargs=kwargs, targets=list(targets),
+            )
+            for artifact in (known or {}).get("artifacts", ()):  # what the step before it of this name made
+                artifacts.pop(artifact, None)
+            known = latest[label] = {
+                "state": rt._current_state_id, "fingerprint": None, "call": (args, kwargs), "result": result,
+                "artifacts": set(artifacts) - had,
+            }
+            order[known["state"]] = len(order)
+        produced.update({target: known["state"] for target in targets})
+        return known["result"]
+
+    def state_of(target):
+        """The recorded state that produced `target`: what an annotation about it is attached to."""
+        return produced.get(target) or (adapter.latest_state_id() if adapter is not None else None) or "analysis"
+
+    return record, state_of
+
+
+class Tables:
+    """The tables of the notebook, each with a step name of its own: how the student filtered, sorted and searched it.
+
+    marimo cannot open a table with a filter or a sort. So a table is drawn (again: a tab is opened, the log is filtered, the notebook
+    is opened another day) with the rows the student left in it, the view is told above it with a "Clear" button, and what the student
+    does next in the table is added to that view. The page reports a change of the table (`follow`) and a later cell records it
+    (`now`): the cell that draws the table must not depend on the view, or the table is replaced while the student is using it.
+
+    The step of a table (its first rows) has one argument, `view`: the filters, sort and search, and `about`, which says what the table
+    shows (the state of the cases kept, the activities chosen). `settings_of` gives it back, so `about` also restores the controls."""
+
+    def __init__(self, adapter, record, state_of, refresh=lambda: None):
+        self._adapter, self._record, self._state_of, self._refresh = adapter, record, state_of, refresh
+        self._views: dict = {}  # name -> the view of the whole table
+        self._starts: dict = {}  # name -> the view it was drawn with
+        self._drawn: dict = {}  # name -> (frame, about)
+        self._kept: dict = {}  # name -> (frame, view, its rows)
+
+    def view(self, name: str) -> dict:
+        """How the table is shown now, or was left."""
+        if name not in self._views:
+            self._views[name] = _view(settings_of(self._adapter, name))
+        return self._views[name]
+
+    def _rows(self, name: str) -> pd.DataFrame:
+        """All rows of the table as it is shown now; kept, because searching all events takes seconds."""
+        frame, view = self._drawn[name][0], self.view(name)
+        kept = self._kept.get(name)
+        if kept is None or kept[0] is not frame or kept[1] != view:
+            kept = self._kept[name] = (frame, view, _select(frame, view))
+        return kept[2]
+
+    def _step(self, name: str):
+        about = self._drawn[name][1]
+
+        def table(view):
+            return self._rows(name).head(ROWS_STORED)
+
+        return self._record([name], table, step_text({**about, **self.view(name)}), name=name)
+
+    def draw(self, name: str, frame: pd.DataFrame, **about) -> pd.DataFrame:
+        """The rows to show, recorded as the step `name`."""
+        self._views[name] = self._starts[name] = _on_columns(self.view(name), frame.columns)
+        self._drawn[name] = (frame, about)
+        self._step(name)
+        return self._rows(name)
+
+    def follow(self, name: str, on_view, on_rows=None):
+        """What `ak.follow_table` calls: keeps the new view, then calls `on_view(text)` (a `mo.state` setter), and `on_rows(text)` only
+        when the rows that are kept can differ (not for another sort)."""
+        start = self._starts[name]
+
+        def changed(view):
+            before, now = self.view(name), _within(start, view)
+            self._views[name] = now
+            on_view(step_text(now))
+            if on_rows is not None and {**before, "sort": []} != {**now, "sort": []}:
+                on_rows(step_text(now))
+
+        return changed
+
+    def told(self, mo, name: str, clear, start: str = "As you left it") -> list:
+        """The line above a table that was drawn with a view: the view in words and the button `clear`. [] for a table without one."""
+        words = table_words(self._starts[name])
+        if not words:
+            return []
+        line = mo.Html(f"<span><b>{html.escape(start)}:</b> {html.escape(words)}</span>")
+        return [mo.hstack([line, clear], justify="start", align="center", gap=1)]
+
+    def clear_button(self, mo, name: str):
+        """The button that forgets the view. The cell that draws the table names it, so it draws the table again, with every row."""
+
+        def clear(clicks):
+            self._views[name] = dict(_NO_VIEW)
+            return clicks + 1
+
+        return mo.ui.button(value=0, on_click=clear, label="Clear")
+
+    def now(self, name: str, drawn: str | None):
+        """Record how the table is shown now. `drawn`: the state it was drawn as (its `artifact_id` on the page; None: not shown). Gives
+        the one `now_as` of the table while it is shown differently from how it was drawn."""
+        if drawn is None:
+            return None
+        before = self._state_of(name)
+        shown = self._step(name)
+        state = self._state_of(name)
+        if state != before:
+            self._refresh()  # the side panel knows the new step before an annotation is written on it
+        if state == drawn:
+            return None
+        from provenance_widget.display import now_as
+
+        return now_as(drawn, state, name, value=shown)
+
+
+class Charts:
+    """The Plotly charts of the notebook. Each takes two cells: one draws it (`draw`, then `show`), the other, which alone depends on
+    the `FigureViews` of the page, records its legend and zoom as the step `<name>_view` (`now`)."""
+
+    def __init__(self, adapter, record, state_of, refresh=lambda: None):
+        self._adapter, self._record, self._state_of, self._refresh = adapter, record, state_of, refresh
+        self._views: dict = {}  # state of a chart -> the view recorded for it, None when there is none
+
+    def _recorded(self, name: str):
+        from provenance_widget.figure_view import last_view
+
+        state = self._state_of(name)
+        if state not in self._views:  # read once: it takes the whole history
+            self._views[state] = last_view(self._adapter, f"{name}_view", state)
+        return self._views[state]
+
+    def draw(self, name: str, settings: dict, make):
+        """The figure `make()` gives, recorded as the step `name`. `settings` (its argument, as a step text) has the value of every
+        control of the chart and, as "of", the state of the data it is drawn from; `settings_of(adapter, name)` gives it back. The same
+        settings again give the same figure, without drawing it."""
+
+        def chart(settings):
+            return make()
+
+        return self._record([name], chart, step_text(settings), name=name)
+
+    def show(self, mo, name: str, figure):
+        """The chart for the page, with the legend and zoom it was left with."""
+        from provenance_widget.display import show_chart
+        from provenance_widget.figure_view import watched_view, with_view
+
+        state, view = self._state_of(name), self._recorded(name)
+        shown = mo.as_html(with_view(figure, view) if view else figure)
+        return watched_view(mo, show_chart(shown, artifact_id=state, artifact_name=name), state, view or "{}")
+
+    def now(self, name: str, figure, reported: dict | None):
+        """Record the legend and zoom the page reports (`figure_views.value`) when they changed, and give the one `now_as` of the chart.
+        None when the chart is not shown (`figure` is None) or was never changed."""
+        if figure is None:
+            return None
+        from provenance_widget.display import now_as
+        from provenance_widget.figure_view import view_of, with_view
+
+        state, step = self._state_of(name), f"{name}_view"
+        recorded = self._recorded(name)
+        view = view_of(reported, state) or recorded
+        if view is None or (view == "{}" and recorded is None):
+            return None
+        self._record([step], with_view, figure, view, name=step)
+        if view != recorded:
+            self._views[state] = view
+            self._refresh()  # the side panel knows the new step before an annotation is written on it
+        return now_as(state, self._state_of(step), name, view=view)

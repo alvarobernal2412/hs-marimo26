@@ -7,8 +7,10 @@ The course notebooks as a package students run on their own laptop: no Docker, n
   a time frame and case filter, event tables, rework, case arrival and closure (by position or activity), activity heatmap, case
   load, cycle time, performance spectrum; it records nothing,
   helpers in `lib/performance_kit.py`), and what they share
-  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). The lecture notebooks record and save nothing and ask for no key; `04` reads the assignment log, so it needs the course code too. `marimo run` serves them as a gallery of apps, under the title each one sets
-  (`app_title`). The two assignment notebooks read a log that is not public (see "The log that is not public").
+  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). `05_assignment-performance.py` is `04` as an assignment, on the loan applications only:
+  everything a student does in it is recorded (`lib/performance_record.py`: what a table is filtered, sorted and searched by, the legend and
+  zoom of a chart, every choice) and comes back when it is opened again. The lecture notebooks record and save nothing and ask for no key; `04` reads the assignment log, so it needs the course code too. `marimo run` serves them as a gallery of apps, under the title each one sets
+  (`app_title`). The assignment notebooks read a log that is not public (see "The log that is not public").
 - `launcher/`: `Start.bat` / `Start.command` (at the package root: unpack the runtime on the first start, then run `start.py`),
   `Change-my-answer.bat` / `.command` (the same with `--consent`), `Remove-my-data.bat` / `.command` (the same with `--remove-data`), `removal.py` (the page that removes one assignment's saved work from the course server, keeping a copy for the teachers; refuses while the notebooks run), `start.py` (update, ask for consent, fetch the log that is not public, start marimo, open the browser),
   `update.py`, `coursefiles.py` (the one-time course code page and the download), `consent.py` (the one-time consent page; the answer is kept in `~/.hs-marimo26/consent.json`; unless it is "accepted"
@@ -35,8 +37,8 @@ The course notebooks as a package students run on their own laptop: no Docker, n
 - `Uninstall.bat` / `Uninstall.command` remove the tools, `~/.hs-marimo26` (consent answer, course code and work kept without a key) and the temporary
   session copies, after showing the impact and asking for `YES` (pure batch/bash: the runtime's Python is part of what is removed).
   They never touch the course server's copy of a student's work, the browser's stored key, or the folder the zip was unpacked to.
-- The notebooks are numbered (`00_` to `04_`) so the gallery lists them in course order. The notebook ids the course server knows
-  them by (`initial-analysis`, `map-explorer` in `lib/initial_analysis_kit.py`) are unchanged: they name students' saved work.
+- The notebooks are numbered (`00_` to `05_`) so the gallery lists them in course order. The notebook ids the course server knows
+  them by (`initial-analysis`, `map-explorer`, `performance` in `lib/initial_analysis_kit.py`) are unchanged: they name students' saved work.
 - `notebooks/vendor/provenance_widget` is a copy of marimo-pmprov that the notebooks import before the installed one (they put
   `vendor/` first on the path). A start only brings `notebooks/` up to date, so this is how a new version of marimo-pmprov
   reaches students without a new package: `python build/vendor_library.py --wheel <the released wheel>` (or `--checkout`),
@@ -46,7 +48,7 @@ The course notebooks as a package students run on their own laptop: no Docker, n
   The case load of `04` is the visualization of the master thesis (MarcelHollenstein/master-thesis, `src/process_analysis`), vendored
   the same way: `python build/vendor_library.py --module process_analysis --checkout ../master-thesis` copies it to
   `notebooks/vendor/process_analysis` and records it in `vendor/VENDORED-process_analysis.json`. It needs no library the package lacks.
-- Every table of a notebook is drawn by a cell of its own (`00`, `01` and `03`): a group of tabs is only the strip (`mo.ui.tabs`
+- Every table of a notebook is drawn by a cell of its own (`00`, `01`, `03` and `05`): a group of tabs is only the strip (`mo.ui.tabs`
   with empty panels) and each table is shown by the next cells when its tab is selected. marimo keeps the charts built with
   *Visualize* in the browser, under the id of the cell that draws the table, so tables that share a cell share their charts
   (`tests/test_one_table_per_cell.py`). marimo-pmprov (0.16) keeps the recorded charts by the name of their table, which it
