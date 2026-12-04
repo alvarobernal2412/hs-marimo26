@@ -3,14 +3,15 @@
 The course notebooks as a package students run on their own laptop: no Docker, no install, no terminal.
 
 - `notebooks/`: `00_lecture-initial-analysis.py`, `01_assignment-initial-analysis.py`, `02_lecture-process-map.py` (maps of the
-  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, `04_lecture-performance.py` (performance analysis of the domestic declarations or the Sepsis log, picked in a dropdown:
-  a time frame and case filter, event tables, rework, case arrival and closure (by position or activity), activity heatmap, case
-  load, cycle time, performance spectrum; it records nothing,
-  helpers in `lib/performance_kit.py`), and what they share
-  (`bpm_kit.py`, `lib/`, `data/`, `histories/`). `05_assignment-performance.py` is `04` as an assignment, on the loan applications only:
-  everything a student does in it is recorded (`lib/performance_record.py`: what a table is filtered, sorted and searched by, the legend and
-  zoom of a chart, every choice) and comes back when it is opened again. The lecture notebooks record and save nothing and ask for no key; `04` reads the assignment log, so it needs the course code too. `marimo run` serves them as a gallery of apps, under the title each one sets
-  (`app_title`). The assignment notebooks read a log that is not public (see "The log that is not public").
+  DFG example log or the Sepsis log, picked in a dropdown) and `03_assignment-process-map.py`, `04_lecture-performance.py`
+  (performance analysis of the domestic declarations or the Sepsis log, picked in a dropdown: a time frame
+  and case filter, event tables, rework, case arrival and closure (by position or activity), activity heatmap, case load, cycle
+  time, performance spectrum; it records nothing, helpers in `lib/performance_kit.py`), and what they share (`bpm_kit.py`, `lib/`,
+  `data/`, `histories/`). `05_assignment-performance.py` is `04` as an assignment, on the loan applications only:
+  everything a student does in it is recorded (`lib/performance_record.py`: what a table is filtered, sorted and searched by, the
+  legend and zoom of a chart, every choice) and comes back when it is opened again. The lecture notebooks record and save nothing,
+  read logs that come with the package and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one
+  sets (`app_title`). The assignment notebooks read a log that is not public (see "The log that is not public").
 - `launcher/`: `Start.bat` / `Start.command` (at the package root: unpack the runtime on the first start, then run `start.py`),
   `Change-my-answer.bat` / `.command` (the same with `--consent`), `Remove-my-data.bat` / `.command` (the same with `--remove-data`), `removal.py` (the page that removes one assignment's saved work from the course server, keeping a copy for the teachers; refuses while the notebooks run), `start.py` (update, ask for consent, fetch the log that is not public, start marimo, open the browser),
   `update.py`, `coursefiles.py` (the one-time course code page and the download), `consent.py` (the one-time consent page; the answer is kept in `~/.hs-marimo26/consent.json`; unless it is "accepted"
