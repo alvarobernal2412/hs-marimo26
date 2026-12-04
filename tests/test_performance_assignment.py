@@ -361,7 +361,7 @@ def test_a_time_frame_without_a_case_says_so(opened):
 
 EVENT_TABLES = {
     "Global Attributes": "global_attributes", "Local Attributes": "local_attributes", "Case Inspection": "case_inspection",
-    "Case Log": "case_log", "Raw Events": "raw_events",
+    "Raw Events": "raw_events",
 }
 
 
@@ -373,15 +373,22 @@ def test_every_tab_shows_its_table_as_a_step_of_its_own_and_comes_back(opened):
         for other in set(EVENT_TABLES.values()) - {name}:
             assert not any(f'data-pw-artifact-name="{other}"' in output for output in page.outputs.values())
     steps = page.steps()
-    page.choose("events_tab", "Case Log")  # looked at before, nothing changed since: only the tab is new
+    page.choose("events_tab", "Case Inspection")  # looked at before, nothing changed since: only the tab is new
     assert page.steps() == [*steps, "events_tab"]
     page = opened()
-    assert page["events_tab"].value == "Case Log" and page.steps() == [*steps, "events_tab"]
+    assert page["events_tab"].value == "Case Inspection" and page.steps() == [*steps, "events_tab"]
+
+
+def test_a_tab_that_is_no_longer_there_opens_the_first_one(opened):
+    page = opened()
+    page["record"](["events_shown"], pr.choice, tab="Case Log", name="events_tab")  # a tab of an earlier version
+    page = opened()
+    assert page["events_tab"].value == "Global Attributes" and page.artifact("global_attributes")
 
 
 TABLES = [  # strip, tab, the name of its table, its "Clear" button
     ("events_tab", "Global Attributes", "global_attributes", "clear_global"), ("events_tab", "Local Attributes", "local_attributes", "clear_local"),
-    ("events_tab", "Case Inspection", "case_inspection", "clear_inspection"), ("events_tab", "Case Log", "case_log", "clear_case_log"),
+    ("events_tab", "Case Inspection", "case_inspection", "clear_inspection"),
     ("events_tab", "Raw Events", "raw_events", "clear_raw"), ("rework_tab", "Occurrences per case", "rework_occurrences", "clear_occurrences"),
     ("rework_tab", "Most in one case", "rework_most", "clear_most"),
 ]
@@ -417,10 +424,10 @@ def test_a_table_keeps_its_view_when_its_tab_is_opened_again(opened):
     page.choose("events_tab", "Raw Events")
     page.use_table("raw_events", is_one_of(ak.ACTIVITY, "A_Submitted"))
     steps = page.steps()
-    page.choose("events_tab", "Case Log")
+    page.choose("events_tab", "Case Inspection")
     page.choose("events_tab", "Raw Events")
     assert set(page.table("raw_events").data[ak.ACTIVITY]) == {"A_Submitted"}
-    assert page.steps() == [*steps, "events_tab", "case_log", "events_tab"]
+    assert page.steps() == [*steps, "events_tab", "case_inspection", "events_tab"]
 
 
 def test_the_choices_of_the_event_tables_come_back(opened):
@@ -550,17 +557,17 @@ def test_the_rows_a_table_has_found_are_not_searched_again(opened, monkeypatch):
         (frame, view, rows) = page["tables"]._kept["raw_events"]
         pd.testing.assert_frame_equal(rows, select(frame, view))
         assert again == 0 or len(rows) == 4
-        page.choose("events_tab", "Case Log")
+        page.choose("events_tab", "Case Inspection")
         page.choose("events_tab", "Raw Events")
 
 
 def test_a_hidden_table_keeps_no_rows_of_an_older_filter(opened):
     page = opened()
     page.choose("events_tab", "Raw Events")
-    page.choose("events_tab", "Case Log")
+    page.choose("events_tab", "Case Inspection")
     assert "raw_events" in page["tables"]._drawn
     page.use_table("case_table", is_one_of("application_outcome", "A_Pending"))
-    assert set(page["tables"]._drawn) == {"case_table", "case_log", "rework_occurrences"} >= set(page["tables"]._kept)
+    assert set(page["tables"]._drawn) == {"case_table", "case_inspection", "rework_occurrences"} >= set(page["tables"]._kept)
 
 
 def test_chosen_activities_that_are_no_longer_offered_give_the_default(opened):
@@ -744,6 +751,9 @@ def test_the_spectrum_starts_without_activities_and_its_choices_come_back(opened
     assert page["spectrum_total"] == 3
     page.choose("spectrum_limit", 2)
     assert len(page["performance_spectrum"].data[0].x) == 6
+    shown = next(html.unescape(output) for output in page.outputs.values() if 'data-pw-artifact-name="performance_spectrum"' in output)
+    assert "lines+markers" in html.unescape(shown)  # marimo gives a chart of lines without points the buttons to select them
+    assert page["performance_spectrum"].data[0].mode == "lines"  # only the chart on the page
     steps = page.steps()
     page = opened()
     assert page.steps() == steps
@@ -751,9 +761,6 @@ def test_the_spectrum_starts_without_activities_and_its_choices_come_back(opened
         "A_Create Application", "A_Pending", "D", 2]
     page.choose("spectrum_source", "A_Pending")  # from an activity to itself, and it never happens twice
     assert says(page["performance_spectrum"]) == "No case kept has A_Pending twice: choose other activities."
-    shown = next(html.unescape(output) for output in page.outputs.values() if 'data-pw-artifact-name="performance_spectrum"' in output)
-    assert "lines+markers" in html.unescape(shown)  # marimo gives a chart of lines without points the buttons to select them
-    assert page["performance_spectrum"].data[0].mode == "lines"  # only the chart on the page
 
 
 # --- the case load ---------------------------------------------------------------------------------------------------------------

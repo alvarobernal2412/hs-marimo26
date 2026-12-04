@@ -273,7 +273,6 @@ def _(mo, tables):
     get_global, set_global = mo.state("")
     get_local, set_local = mo.state("")
     get_inspection, set_inspection = mo.state("")
-    get_case_log, set_case_log = mo.state("")
     get_raw, set_raw = mo.state("")
     get_occurrences, set_occurrences = mo.state("")
     get_most, set_most = mo.state("")
@@ -281,12 +280,10 @@ def _(mo, tables):
     clear_global = tables.clear_button(mo, "global_attributes")
     clear_local = tables.clear_button(mo, "local_attributes")
     clear_inspection = tables.clear_button(mo, "case_inspection")
-    clear_case_log = tables.clear_button(mo, "case_log")
     clear_raw = tables.clear_button(mo, "raw_events")
     clear_occurrences = tables.clear_button(mo, "rework_occurrences")
     clear_most = tables.clear_button(mo, "rework_most")
     return (
-        clear_case_log,
         clear_case_table,
         clear_global,
         clear_inspection,
@@ -295,7 +292,6 @@ def _(mo, tables):
         clear_occurrences,
         clear_raw,
         get_case_filter,
-        get_case_log,
         get_case_table,
         get_global,
         get_inspection,
@@ -304,7 +300,6 @@ def _(mo, tables):
         get_occurrences,
         get_raw,
         set_case_filter,
-        set_case_log,
         set_case_table,
         set_global,
         set_inspection,
@@ -441,8 +436,8 @@ def _(mo):
 
     The tables of the initial analysis, for the log as filtered above. **Global Attributes**: the attributes every activity fills.
     **Local Attributes**: the attributes common to the schemas of the chosen activities. **Case Inspection**: all events of one
-    case; use the column menu of the table to freeze the columns you want to keep in view. **Case Log**: one row per case kept.
-    **Raw Events**: every event of the cases kept.
+    case; use the column menu of the table to freeze the columns you want to keep in view. **Raw Events**: every event of the
+    cases kept.
     """)
     return
 
@@ -451,7 +446,7 @@ def _(mo):
 def _(adapter, full_log, mo, pr):
     _ = full_log  # appears with the log
     # The strip; what a tab shows is drawn by a cell of its own below (one table per cell).
-    _names = ("Global Attributes", "Local Attributes", "Case Inspection", "Case Log", "Raw Events")
+    _names = ("Global Attributes", "Local Attributes", "Case Inspection", "Raw Events")
     _saved = pr.settings_of(adapter, "events_tab").get("tab")
     events_tab = mo.ui.tabs({_name: "" for _name in _names}, value=_saved if _saved in _names else _names[0])
     events_tab
@@ -606,31 +601,6 @@ def _(
 def _(get_inspection, inspection_drawn, tables):
     get_inspection()
     tables.now("case_inspection", inspection_drawn)
-    return
-
-
-@app.cell(hide_code=True)
-def _(ak, clear_case_log, du, events_shown, kept_case_log, kept_state, mo, set_case_log, show_table, state_of, tables):
-    clear_case_log  # "Clear" draws the table again
-    _shown = case_log_drawn = None
-    if events_shown == "Case Log":
-        _rows = tables.draw("case_log", kept_case_log, of=kept_state)
-        case_log_drawn = state_of("case_log")
-        _shown = mo.vstack([
-            *tables.told(mo, "case_log", clear_case_log),
-            show_table(
-                ak.follow_table(du.table(_rows, page_size=15), tables.follow("case_log", set_case_log)),
-                artifact_id=case_log_drawn, artifact_name="case_log",
-            ),
-        ])
-    _shown
-    return (case_log_drawn,)
-
-
-@app.cell(hide_code=True)
-def _(case_log_drawn, get_case_log, tables):
-    get_case_log()
-    tables.now("case_log", case_log_drawn)
     return
 
 
