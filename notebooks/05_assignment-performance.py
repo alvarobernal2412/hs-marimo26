@@ -30,8 +30,10 @@ def _(mo):
     mo.md(r"""
     # Performance Analysis
 
-    This notebook shows the performance analysis patterns on the loan applications. Narrow the log first; everything below is drawn
-    from the cases you keep.
+    This notebook shows the patterns for performance analysis on an event log. Narrow the log first (a time frame and the case log);
+    everything below is drawn from what you keep: the event tables, how often activities repeat in a case (rework), when cases arrive
+    and close, how the events of one activity spread over the calendar, how many cases are open over time (case load), how long it
+    takes from one activity to another (cycle time) and how that changes over the log (performance spectrum).
 
     Your work is saved automatically: the filters, what you do in the tables and the charts, and your annotations. You can close this
     page and continue later. If marimo shows a message that something failed, or the page stops responding, reload the page: your work
@@ -321,7 +323,7 @@ def _(HERE, ak, mo, project_file, record):
     full_log = record(["full_log"], load_event_log, ak.DHANA)
     CASE, ACTIVITY, TIME = ak.CASE_ID, ak.ACTIVITY, ak.TIMESTAMP
     mo.md(
-        f"Loan applications: **{full_log[CASE].nunique():,}** cases, **{len(full_log):,}** events, from "
+        f"Event log: **{full_log[CASE].nunique():,}** cases, **{len(full_log):,}** events, from "
         f"{full_log[TIME].min():%d %b %Y} to {full_log[TIME].max():%d %b %Y}."
     )
     return ACTIVITY, CASE, TIME, full_log
@@ -348,9 +350,10 @@ def _(mo):
     mo.md(r"""
     ## Filter the Log
 
-    Everything below is drawn from the log as filtered here. **Time frame**: only the cases that start and end inside it are kept.
-    **Case log**: one row per case of that time frame; `application_outcome` is how the application ended. Filter it with the menu of
-    a column, or with the search: the rest of the notebook keeps only the cases the table keeps, as soon as the filter changes.
+    Everything below is drawn from the log as filtered here. **Time frame**: only the cases that start and end inside it are kept
+    (as in the initial analysis), so no case is cut in half at the edges. **Case log**: one row per case of that time frame. Filter it
+    with the menu of a column, or with the search: the rest of the notebook keeps only the cases the table keeps, as soon as the
+    filter changes.
     """)
     return
 
@@ -786,7 +789,8 @@ def _(mo):
     **Colour by activity** (or activity with lifecycle): one colour per activity, most frequent first. Click an entry of the
     legend to hide or show it; double-click it to see only that activity, for example per day to see the load of one activity.
 
-    **Activities** narrows the chart to the application, offer or workflow activities. It is there when the chart is about activities.
+    **Activities** narrows the chart to the activities whose name starts with the same letter. It is there when the chart is about
+    activities.
     """)
     return
 
@@ -1277,7 +1281,7 @@ def _(
         _hints.append(hint("Monthly uses fixed 30-day periods."))
     mo.vstack([
         section(mo.Html(
-            f'<div class="pa-source"><span>Loan applications</span>'
+            '<div class="pa-source"><span>Event log</span>'
             f'<span>{case_load.log.events.case_id.nunique():,} cases · {len(case_load.log.events):,} events</span></div>'
         ), "pa-overview"),
         section(mo.vstack([
