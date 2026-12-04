@@ -1,7 +1,7 @@
 {
  "package": "marimo-pmprov",
  "module": "provenance_widget",
- "version": "0.17.0",
- "from": "checkout at v0.17.0-6-g3dd61ca",
- "sha256": "fbd0ebe765890edb4e5ac4dd31e44be165e81e9747d4d7dcbc26f0b82521577c"
+ "version": "0.18.0",
+ "from": "wheel marimo_pmprov-0.18.0-py3-none-any.whl",
+ "sha256": "1527d49ca9143cde93fc5563f0fe9da77526d17b5a1b1122ab63022a34befe14"
 }
