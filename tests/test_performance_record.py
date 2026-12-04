@@ -301,6 +301,7 @@ def test_two_settings_of_a_chart_that_share_their_first_200_characters_are_both_
     periods, counts = pd.DataFrame({"period_start": pd.to_datetime(["2020-01-01"])}), pd.DataFrame({"a": [1]})
     rt, _, record, _ = _session(tmp_path, fresh=True)
     record(["chart"], _stub_chart, periods, counts, pr.step_text(settings))
+    assert _steps(rt) == ["_stub_chart"]  # waits until it is written: the next session reads it
     rt, _, record, _ = _session(tmp_path, fresh=False)
     record(["chart"], _stub_chart, periods, counts, pr.step_text(other))
     assert _steps(rt) == ["_stub_chart", "_stub_chart"]
@@ -390,6 +391,7 @@ def test_the_same_view_of_a_chart_that_was_drawn_again_is_a_new_step(tmp_path):
     rt, _, record, _ = _changes(tmp_path, True)
     record(["seen"], view_of_it, record(["chart"], draw, "one", name="chart"), "{}", name="chart_view")
     record(["chart"], draw, "two", name="chart")
+    assert len(_steps(rt)) == 3  # waits until they are written: the next session reads them
     rt, _, record, _ = _changes(tmp_path, False)
     figure = record(["chart"], draw, "two", name="chart")
     record(["seen"], view_of_it, figure, "{}", name="chart_view")
