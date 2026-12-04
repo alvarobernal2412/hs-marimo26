@@ -38,10 +38,12 @@ MISSING_LOG = (
 )
 HISTORY_NAME = "Dhana loan application initial analysis"
 MAP_EXPLORER_HISTORY_NAME = "Dhana loan application map explorer"
+PERFORMANCE_HISTORY_NAME = "Dhana loan application performance"
 
 # The identifiers the notebooks save under on the course server (course > student > notebook).
 INITIAL_ANALYSIS_NOTEBOOK = "initial-analysis"
 MAP_EXPLORER_NOTEBOOK = "map-explorer"
+PERFORMANCE_NOTEBOOK = "performance"
 OFFER_ID = "OfferID"
 CREATE_OFFER = "O_Create Offer"
 
@@ -751,6 +753,39 @@ def follow_filters(table, on_change):
 
         function.function = followed
         function._followed = True
+    return table
+
+
+def follow_table(table, on_change):
+    """`table` (a `mo.ui.table`), calling `on_change(view)` each time the student changes how it is shown: its column filters, its
+    sort or its search box. `view` is plain data, `{"filters": [...], "sort": [{"by", "descending"}], "query": str}`, with `filters`
+    as `table_filters` gives them. Another page of the same view reports nothing. Like `follow_filters` (which it leaves as it is), it
+    wraps the table's "search" function once and reports nothing outside a running notebook."""
+    try:
+        from marimo._runtime.context import get_context
+
+        function = get_context().function_registry.get_function(table._id, "search")
+    except Exception:
+        function = None
+    if function is not None and not getattr(function, "_followed_view", False):
+        search = function.function
+        last = {"view": {"filters": table_filters(table), "sort": [], "query": ""}}
+
+        def followed(args):
+            response = search(args)
+            view = {
+                "filters": table_filters(table),
+                "sort": [{"by": item.by, "descending": bool(item.descending)} for item in getattr(args, "sort", None) or []],
+                "query": getattr(args, "query", None) or "",
+            }
+            if view != last["view"]:
+                last["view"] = view
+                on_change(view)
+                _run_queued_state_updates()
+            return response
+
+        function.function = followed
+        function._followed_view = True
     return table
 
 

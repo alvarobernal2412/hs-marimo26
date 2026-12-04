@@ -241,7 +241,11 @@ def spectrum_figure(segments: pd.DataFrame, source, target, unit: str = "D") -> 
     x = np.empty(3 * count, dtype=object)
     x[0::3], x[1::3] = segments["source_time"].to_numpy(), segments["target_time"].to_numpy()
     y = np.tile(np.array([1, 0, None], dtype=object), count)
-    figure = go.Figure(go.Scattergl(x=x, y=y, mode="lines", line={"width": 1, "color": "rgba(43, 123, 186, 0.45)"}, hoverinfo="skip"))
+    # every point of a line (the gap after it too) carries its case id, so a line can be named from the pointer position
+    cases = np.repeat(segments["case"].to_numpy(dtype=object), 3)
+    figure = go.Figure(go.Scattergl(
+        x=x, y=y, customdata=cases, mode="lines", line={"width": 1, "color": "rgba(43, 123, 186, 0.45)"}, hoverinfo="skip",
+    ))
     figure.update_yaxes(tickvals=[0, 1], ticktext=[str(target), str(source)], range=[-0.1, 1.1])
     figure.update_xaxes(title="Date" if unit is None else f"Relative log time in {UNITS[unit][0]}", rangeslider_visible=True)
     figure.update_layout(title=f"Performance spectrum: {source} → {target}", height=420)
@@ -263,6 +267,8 @@ def count_histogram(values: pd.Series, title: str) -> go.Figure:
     return figure
 
 
+# the groups of activities a case's chart can be narrowed to (the label of the choice and the prefix it stands for)
+ACTIVITY_SHORTCUTS = {"A_ application": "A_", "O_ offer": "O_", "W_ workflow": "W_", "All": ""}
 APPLICATION_OUTCOMES = ("A_Pending", "A_Denied", "A_Cancelled")
 
 
