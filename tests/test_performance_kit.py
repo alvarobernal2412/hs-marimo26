@@ -209,3 +209,19 @@ def test_activities_with_prefix():
 def test_filter_log_keeps_the_given_cases(log):
     assert set(pk.filter_log(log, CASE, TIME, cases=["c2", "c4"])[CASE]) == {"c2", "c4"}
     pd.testing.assert_frame_equal(pk.filter_log(log, CASE, TIME, cases=None), log)
+
+
+@pytest.mark.parametrize("source, target", [("A_Submitted", "never"), ("never", "A_Submitted"), ("never", "never")])
+def test_a_spectrum_of_an_activity_that_does_not_happen_has_no_lines(source, target):
+    """The assignment offers the activities of the whole log, also those that no case kept has."""
+    from test_performance_notebook import small_log
+
+    for unit in ("D", None):
+        segments, total = pk.spectrum_segments(small_log(), "case_concept_name", "time_timestamp", "concept_name", source, target, unit=unit)
+        assert total == 0 == len(segments)
+        pk.spectrum_figure(segments, source, target, unit)
+
+
+def test_a_message_figure_says_only_its_text():
+    figure = pk.message_figure("Nothing here.")
+    assert not figure.data and figure.layout.annotations[0].text == "Nothing here."

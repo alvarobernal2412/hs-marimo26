@@ -6,15 +6,21 @@ first *selected* event: the time before it was not counted. Selecting only the a
 A_Cancelled) then left every case with a single event and drew nothing. Here a case counts from its very first event: the time
 up to its first selected activity is active time with that activity next. Between selected activities nothing changes. The
 vendored copy stays as it was; `CaseLoadExclusions` is its cache with this rule.
+
+`CaseLoads` and what comes with it is for `05_assignment-performance.py`, where every choice is recorded and comes back: the choices
+are one plain dict (what its step records), and the periods and counts of the chart are read from that dict.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Collection
 
 import numpy as np
+import pandas as pd
 
 from process_analysis.activity_exclusions import ActivityExclusions, _View
-from process_analysis.case_load import PreparedLog, _interval_frame, exclude_activities
+from process_analysis.activity_folding import activity_replacements, fold_activities
+from process_analysis.case_load import PreparedLog, _interval_frame, exclude_activities, prepare_log, rank_activities
 
 
 def exclude_from_case_start(original: PreparedLog, excluded: Collection[str]) -> PreparedLog:
@@ -56,3 +62,112 @@ class CaseLoadExclusions(ActivityExclusions):
                 self._views.popitem(last=False)
         self._views.move_to_end(key)
         return self._views[key]
+
+
+# --- the choices of the assignment -----------------------------------------------------------------------------------------------
+
+AXES = ["Calendar time", "Relative time"]
+PERIODS = ["Hourly", "Daily", "Weekly", "Monthly"]
+
+
+def in_order(names) -> list[str]:
+    return sorted(names, key=lambda name: (name.casefold(), name))
+
+
+def folded(activities: Collection[str], folds: dict) -> list[str]:
+    """The activities with the members of each fold replaced by its name, in alphabetical order."""
+    members = {activity for group in folds.values() for activity in group}
+    return in_order([activity for activity in activities if activity not in members] + list(folds))
+
+
+def new_fold(activities: Collection[str], folds: dict, name: str, members) -> tuple[str, list[str]]:
+    """The name and members of one more fold; a ValueError says in plain words why it cannot be made."""
+    name, members = str(name).strip(), list(dict.fromkeys(members))
+    if name in folds:
+        raise ValueError("This folded activity name is already in use.")
+    activity_replacements({activity: activity for activity in activities}, {**folds, name: members})
+    return name, members
+
+
+def choices_of(saved: dict, activities: Collection[str], defaults: dict) -> dict:
+    """The choices (`axis`, `period`, `activities`, `folds`) a recorded step had, as far as they are still possible, else `defaults`."""
+    folds = {}
+    for name, members in (saved["folds"] if isinstance(saved.get("folds"), dict) else {}).items():
+        try:
+            name, members = new_fold(activities, folds, name, members)
+            folds[name] = members
+        except (TypeError, ValueError):
+            pass
+    chosen = saved.get("activities")
+    selected = None
+    if isinstance(chosen, list):
+        possible = folded(activities, folds)
+        selected = [activity for activity in dict.fromkeys(chosen) if activity in possible]
+    if selected is None or (chosen and not selected):  # none selected is a choice too
+        folds, selected = {}, list(defaults["activities"])
+    return {
+        "axis": saved["axis"] if saved.get("axis") in AXES else defaults["axis"],
+        "period": saved["period"] if saved.get("period") in PERIODS else defaults["period"],
+        "activities": selected, "folds": folds,
+    }
+
+
+class CaseLoad:
+    """The case load of one log. Every method reads the choices from the same dict (`axis`, `period`, `activities`, `folds`)."""
+
+    def __init__(self, log: PreparedLog):
+        self.log = log
+        self._original = CaseLoadExclusions(log)
+        self._folds, self._cache = {}, self._original
+
+    def _folded(self, choices: dict) -> CaseLoadExclusions:
+        folds = choices["folds"]
+        if folds != self._folds:
+            self._cache = CaseLoadExclusions(fold_activities(self.log, folds)) if folds else self._original
+            self._folds = {name: list(members) for name, members in folds.items()}
+        return self._cache
+
+    def labels(self, choices: dict) -> dict[str, str]:
+        return {name: name for name in folded(self.log.activity_labels, choices["folds"])}
+
+    def _left_out(self, choices: dict) -> tuple[str, ...]:
+        return tuple(sorted(set(self.labels(choices)) - set(choices["activities"])))
+
+    def prepared(self, choices: dict) -> PreparedLog:
+        """The events and intervals of the activities chosen."""
+        return self._folded(choices).prepare(self._left_out(choices))
+
+    def periods(self, choices: dict) -> pd.DataFrame:
+        if choices["axis"] == "Relative time":
+            return self._folded(choices).elapsed_periods(self._left_out(choices), choices["period"])
+        return self._original.periods(choices["period"])
+
+    def counts(self, choices: dict) -> pd.DataFrame:
+        return self._folded(choices).counts(self._left_out(choices), choices["period"], relative=choices["axis"] == "Relative time")
+
+
+class CaseLoads:
+    """The case load of the whole log or of the cases kept of it. The activities are always those of the whole log, so that a filter
+    changes neither the choices nor the colours. One log is kept prepared."""
+
+    def __init__(self, full_log: pd.DataFrame, case: str, activity: str, time: str, lifecycle: str | None):
+        self._full = full_log
+        self._columns = {"case_column": case, "activity_column": activity, "timestamp_column": time, "lifecycle_column": lifecycle}
+        self.activities = in_order(str(name) for name in full_log[activity].dropna().unique())
+        self._latest, self._defaults = (None, None), None
+
+    def of(self, events: pd.DataFrame) -> CaseLoad:
+        if self._latest[0] is not events:
+            log = prepare_log(events, **self._columns)
+            self._latest = (events, CaseLoad(replace(log, activity_labels={name: name for name in self.activities})))
+        return self._latest[1]
+
+    def defaults(self) -> dict:
+        """The choices of a new history, and of "Reset view": the five activities with the highest monthly load of the whole log."""
+        if self._defaults is None:
+            load = self.of(self._full)
+            every = {"axis": AXES[0], "activities": self.activities, "folds": {}}
+            top = rank_activities(load.counts({**every, "period": "Monthly"}), self.activities)[:5]
+            period = next((name for name in PERIODS[::-1] if not load.periods({**every, "period": name}).empty), "Daily")
+            self._defaults = {"axis": AXES[0], "period": period, "activities": [name for name in self.activities if name in top], "folds": {}}
+        return self._defaults

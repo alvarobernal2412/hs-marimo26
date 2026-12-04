@@ -86,10 +86,10 @@ class Page:
         return name in self.kernel.globals
 
     def choose(self, name, value):
-        """The control `name` (a variable of the notebook) is set to `value`, as its page sends it."""
+        """The control `name` (a variable of the notebook, or the element itself) is set to `value`, as its page sends it."""
         from marimo._runtime.commands import UpdateUIElementCommand
 
-        element = self[name]
+        element = self[name] if isinstance(name, str) else name
         if type(element).__name__ == "dropdown":
             value = [value]
         elif type(element).__name__ == "tabs":
@@ -177,7 +177,8 @@ def is_one_of(column, *values):
 
 
 LONGEST_FIRST = [{"by": "duration", "descending": True}]
-FIRST_STEPS = ["load_event_log", "case_table", "keep_cases", "events_tab", "global_attributes", "rework_tab", "rework_lifecycle", "rework_occurrences"]
+FIRST_STEPS = ["load_event_log", "case_table", "keep_cases", "events_tab", "global_attributes", "rework_tab", "rework_lifecycle", "rework_occurrences",
+               "arrival_chart", "activity_heatmap", "case_load_chart", "delay_histogram", "performance_spectrum"]
 
 
 def source():
@@ -478,7 +479,7 @@ def test_the_zoom_of_a_chart_is_one_step_and_does_not_draw_it_again(opened):
     assert "rework_chart_view" not in page.steps() and page.now(drawn) == []
 
     page.use_chart(drawn, zoom)
-    assert len(page.ran) == 1 and page.steps()[-1] == "rework_chart_view"
+    assert len(page.ran) == 5 and page.steps()[-1] == "rework_chart_view"  # the cell of each chart that records its view, none that draws
     (state, view), = page.now(drawn)
     assert view == zoom and page["adapter"].get_tree().nodes[state].params["view"] == zoom
     steps = page.steps()
@@ -521,3 +522,370 @@ def test_a_filter_draws_the_chart_again_and_a_tab_does_not(opened):
     assert page.artifact("rework_chart") == drawn and len(page.now(drawn)) == 1
     page.use_table("case_table", is_one_of("application_outcome", "A_Pending"))
     assert page.artifact("rework_chart") != drawn and page.now(page.artifact("rework_chart")) == []
+
+
+def test_a_table_drawn_with_a_view_has_no_column_of_row_numbers(opened):
+    """marimo shows an index with gaps or another order as a column "Index0"."""
+    page = opened()
+    page.use_table("case_table", is_one_of("application_outcome", "A_Pending", "A_Denied"), sort=LONGEST_FIRST)
+    page.choose("events_tab", "Raw Events")  # the events kept have gaps too
+    page = opened()
+    for name, rows in {"case_table": 4, "raw_events": len(page["event_log"])}.items():
+        assert page.table(name).data.index.equals(pd.RangeIndex(rows)), name
+    # what is done next in it is still about the right rows
+    page.use_table("case_table", is_one_of("application_outcome", "A_Denied"))
+    assert list(page["kept_case_log"][ak.CASE_ID]) == ["Application_3"]
+
+
+def test_the_rows_a_table_has_found_are_not_searched_again(opened, monkeypatch):
+    """The search of all events takes ten seconds: the step takes the rows marimo's table has found, and they are the same rows."""
+    page = opened()
+    page.choose("events_tab", "Raw Events")
+    for again in range(2):  # the second time the table is drawn with a view
+        select, searched = pr._select, []
+        with monkeypatch.context() as patch:
+            patch.setattr(pr, "_select", lambda frame, view, sort=True: searched.append(view) or select(frame, view, sort))
+            page.use_table("raw_events", query=["Application", "A_Con"][again], sort=[[{"by": ak.ACTIVITY, "descending": True}], []][again])
+        assert searched == []
+        (frame, view, rows) = page["tables"]._kept["raw_events"]
+        pd.testing.assert_frame_equal(rows, select(frame, view))
+        assert again == 0 or len(rows) == 4
+        page.choose("events_tab", "Case Log")
+        page.choose("events_tab", "Raw Events")
+
+
+def test_a_hidden_table_keeps_no_rows_of_an_older_filter(opened):
+    page = opened()
+    page.choose("events_tab", "Raw Events")
+    page.choose("events_tab", "Case Log")
+    assert "raw_events" in page["tables"]._drawn
+    page.use_table("case_table", is_one_of("application_outcome", "A_Pending"))
+    assert set(page["tables"]._drawn) == {"case_table", "case_log", "rework_occurrences"} >= set(page["tables"]._kept)
+
+
+def test_chosen_activities_that_are_no_longer_offered_give_the_default(opened):
+    page = opened()
+    page.choose("events_tab", "Local Attributes")
+    page["tables"].draw("local_attributes", pd.DataFrame({"a": [1]}), of=page["kept_state"], activities=["gone"], hide_case_attributes=False)
+    page = opened()
+    assert page["activity_multiselect"].value == page["attribute_classes"]["activity_list"][:1]
+
+
+# --- the charts ------------------------------------------------------------------------------------------------------------------
+
+
+CHARTS = ["arrival_chart", "activity_heatmap", "case_load_chart", "delay_histogram", "performance_spectrum"]
+
+
+def names(figure):
+    return [trace.name for trace in figure.data]
+
+
+def says(figure):
+    """What a chart that has nothing to draw says."""
+    assert not figure.data
+    return figure.layout.annotations[0].text
+
+
+def settings(page, step):
+    return pr.settings_of(page["adapter"], step)
+
+
+def test_the_charts_come_in_the_order_of_the_lecture():
+    places = [source().index(heading) for heading in (
+        "### Case Arrival and Closure", "### Activity Heatmap", "### Case Load", "### Delay Histogram", "### Performance Spectrum")]
+    assert places == sorted(places) and "(case load visualization by Marcel Hollenstein)" in source()
+
+
+def test_each_chart_is_a_step_that_can_be_annotated(opened):
+    page = opened()
+    for name in CHARTS:
+        assert page["adapter"].get_tree().nodes[page.artifact(name)].operation.name == name
+        assert page.now(page.artifact(name)) == []
+
+
+def test_colour_by_activity_shows_the_application_activities_first(opened):
+    page = opened()
+    assert page["arrival_group"].value == "A_ application"
+    page.choose("arrival_colour", "Activity")
+    assert names(page["arrival_chart"]) and all(name.startswith("A_") for name in names(page["arrival_chart"]))
+    page.choose("arrival_group", "All")
+    assert set(names(page["arrival_chart"])) == set(small_log()[ak.ACTIVITY])
+    page.choose("arrival_group", "W_ workflow")
+    page.choose("arrival_colour", "Activity with lifecycle")
+    page.choose("arrival_period", "Day")
+    assert set(names(page["arrival_chart"])) == {"W_Handle leads_complete", "W_Complete application_start", "W_Complete application_complete"}
+    steps = page.steps()
+    page = opened()
+    assert page.steps() == steps
+    assert [page[name].value for name in ("arrival_group", "arrival_colour", "arrival_period")] == ["W_ workflow", "Activity with lifecycle", "D"]
+
+
+def test_the_group_does_not_touch_the_position_in_the_case(opened):
+    page = opened()
+    assert sum(sum(trace.y) for trace in page["arrival_chart"].data) == len(small_log())
+    page.choose("arrival_column", ak.ACTIVITY)
+    assert all(value.startswith("A_") for value in page["arrival_value"].options)
+    log = small_log()
+    assert sum(sum(trace.y) for trace in page["arrival_chart"].data) == log[ak.ACTIVITY].str.startswith("A_").sum()
+    page.choose("arrival_value", "A_Submitted")
+    assert sum(sum(trace.y) for trace in page["arrival_chart"].data) == (log[ak.ACTIVITY] == "A_Submitted").sum()
+    page = opened()
+    assert page["arrival_column"].value == ak.ACTIVITY and page["arrival_value"].value == "A_Submitted"
+    page.choose("arrival_group", "O_ offer")  # no longer an option
+    assert page["arrival_value"].value is None and page["arrival_value"].options == {"O_Create Offer": "O_Create Offer"}
+
+
+def test_the_activity_shown_alone_is_recorded_and_comes_back(opened):
+    """The user's example: colour by activity, double-click one activity in the legend."""
+    alone = '{"only": ["A_Pending"]}'
+    page = opened()
+    page.choose("arrival_colour", "Activity")
+    drawn, steps = page.artifact("arrival_chart"), page.steps()
+    page.use_chart(drawn, alone)
+    assert page.steps() == [*steps, "arrival_chart_view"] and page.artifact("arrival_chart") == drawn
+    (state, view), = page.now(drawn)  # what a note about the chart refers to now
+    assert view == alone and page["adapter"].get_tree().nodes[state].operation.name == "arrival_chart_view"
+
+    page = opened()
+    assert page.steps() == [*steps, "arrival_chart_view"]
+    assert page["arrival_colour"].value == "Activity" and page.now(drawn) == [(state, alone)]
+    chart = page.shown(f'data-pw-view="{drawn}"')
+    assert 'data-pw-view-applied="{&quot;only&quot;: [&quot;A_Pending&quot;]}"' in chart and "legendonly" in chart
+
+    page.use_table("case_table", is_one_of("application_outcome", "A_Pending"))  # another chart: without that view
+    assert page.now(page.artifact("arrival_chart")) == [] and "legendonly" not in page.shown(f'data-pw-view="{page.artifact("arrival_chart")}"')
+
+
+def test_a_view_is_recorded_for_every_chart_with_a_legend_or_zoom(opened):
+    page = opened()
+    page.choose("spectrum_source", "A_Create Application")
+    page.choose("spectrum_target", "A_Pending")
+    zoom = '{"ranges": {"xaxis": [0, 1]}}'
+    for name in set(CHARTS) - {"case_load_chart"}:
+        drawn, steps = page.artifact(name), page.steps()
+        page.use_chart(drawn, zoom)
+        assert page.steps() == [*steps, f"{name}_view"] and len(page.now(drawn)) == 1, name
+
+
+def test_nothing_to_draw_is_said_and_recorded(opened):
+    page = opened()
+    page.choose("spectrum_source", "A_Create Application")
+    page.choose("spectrum_target", "A_Denied")
+    page.choose("delay_to", "A_Denied")
+    page.choose("arrival_colour", "Activity")
+    page.choose("arrival_group", "O_ offer")
+    page.choose("heatmap_activity", "A_Denied")
+    page.use_table("case_table", is_one_of("application_outcome", "A_Cancelled"))
+    assert says(page["arrival_chart"]) == "No O_ offer activity happens in the cases kept."
+    assert says(page["activity_heatmap"]).startswith("A_Denied does not happen in ")
+    assert says(page["performance_spectrum"]) == "No case kept has A_Denied at or after A_Create Application: choose other activities."
+    assert says(page["delay_histogram"]) == "No case kept has both of these activities."
+    assert settings(page, "arrival_chart")["group"] == "O_ offer"
+    page = opened()
+    assert page["arrival_group"].value == "O_ offer" and page["heatmap_activity"].value == "A_Denied"
+    page.click("clear_case_table")  # the choices are still there
+    assert names(page["arrival_chart"]) == ["O_Create Offer"]
+
+
+def test_the_choices_of_the_heatmap_come_back(opened):
+    page = opened()
+    assert page["heatmap_year"].value == "2016"
+    page.choose("heatmap_lifecycle", True)
+    page.choose("heatmap_activity", "A_Submitted_complete")
+    page.choose("heatmap_year", "2017")
+    page.choose("heatmap_log_scale", True)
+    assert page["activity_heatmap"].layout.title.text == "Occurrences of A_Submitted_complete — 2017"
+    steps = page.steps()
+    page = opened()
+    assert page.steps() == steps
+    assert [page[name].value for name in ("heatmap_lifecycle", "heatmap_activity", "heatmap_year", "heatmap_log_scale")] == [
+        True, "A_Submitted_complete", "2017", True]
+    page.choose("heatmap_lifecycle", False)  # that activity is no longer an option
+    assert page["heatmap_activity"].value in set(small_log()[ak.ACTIVITY])
+
+
+def test_the_choices_of_the_delay_come_back(opened):
+    page = opened()
+    for name, value in {
+        "delay_lifecycle": True, "delay_from": "A_Create Application_complete", "delay_to": "A_Pending_complete", "delay_to_which": "first",
+        "delay_from_which": "last", "delay_unit": "hours", "delay_bins": 20,
+    }.items():
+        page.choose(name, value)
+    assert page["delay_histogram"].layout.title.text == "Delay of 3 cases" and len(page["delay_histogram"].data[0].x) == 20
+    steps = page.steps()
+    page = opened()
+    assert page.steps() == steps and settings(page, "delay_histogram") == {
+        "lifecycle": True, "from": "A_Create Application_complete", "from_which": "last", "to": "A_Pending_complete", "to_which": "first",
+        "unit": "hours", "bins": 20, "of": page["kept_state"]}
+    assert page["delay_unit"].value == "h" and page["delay_bins"].value == 20 and page["delay_from_which"].value == "last"
+
+
+def test_a_delay_that_cannot_be_drawn_is_said(opened):
+    page = opened()
+    page.choose("delay_to_which", "first")
+    assert "the same moment" in says(page["delay_histogram"])
+    page.choose("delay_from_which", "last")
+    assert len(page["delay_histogram"].data) or "before the start" in says(page["delay_histogram"])
+    page.choose("delay_from", "A_Denied")
+    page.choose("delay_to", "A_Pending")
+    assert says(page["delay_histogram"]) == "No case kept has both of these activities."
+    page.choose("delay_to", "A_Create Application")
+    assert "before the start" in says(page["delay_histogram"])
+
+
+def test_the_spectrum_starts_without_activities_and_its_choices_come_back(opened):
+    page = opened()
+    assert says(page["performance_spectrum"]) == "Choose a source and a target activity to draw the performance spectrum."
+    page.choose("spectrum_source", "A_Create Application")
+    assert says(page["performance_spectrum"]).startswith("Choose a target")
+    page.choose("spectrum_target", "A_Pending")
+    page.choose("spectrum_unit", "Relative log time in days")
+    assert page["spectrum_total"] == 3
+    page.choose("spectrum_limit", 2)
+    assert len(page["performance_spectrum"].data[0].x) == 6
+    steps = page.steps()
+    page = opened()
+    assert page.steps() == steps
+    assert [page[name].value for name in ("spectrum_source", "spectrum_target", "spectrum_unit", "spectrum_limit")] == [
+        "A_Create Application", "A_Pending", "D", 2]
+    page.choose("spectrum_source", "A_Pending")  # from an activity to itself, and it never happens twice
+    assert says(page["performance_spectrum"]) == "No case kept has A_Pending twice: choose other activities."
+
+
+# --- the case load ---------------------------------------------------------------------------------------------------------------
+
+
+def submit(page, activities):
+    page.choose("activity_picker", {"selected": list(activities)})
+
+
+def fold(page, name, members):
+    page.choose("fold_form", {"members": list(members), "name": name})
+
+
+def shown_by(figure):
+    """Activity -> its colour, for the bars of the case load."""
+    return {trace.name: trace.marker.color for trace in figure.data if trace.type == "bar"}
+
+
+def test_every_choice_of_the_case_load_is_one_step_and_comes_back(opened):
+    page = opened()
+    assert len(page["case_load_choices"]["activities"]) == 5 == len(shown_by(page["case_load_chart"]))
+    chosen = ["A_Submitted", "A_Concept", "A_Pending"]
+    for change in (
+        lambda: submit(page, chosen),
+        lambda: page.choose("granularity", "Daily"),
+        lambda: page.choose("window_slider", [2, 9]),
+        lambda: fold(page, "Early", ["A_Submitted", "A_Concept"]),
+        lambda: page.choose(page["colour_inputs"]["A_Pending"], {"color": "#112233"}),
+        lambda: page.choose(page["fold_colour_inputs"]["Early"], {"color": "#445566"}),
+    ):
+        steps = page.steps()
+        change()
+        assert page.steps() == [*steps, "case_load_chart"]
+    assert list(page["window_slider"].value) == [2, 9]  # a fold or a colour does not move the window
+    drawn, steps, before = shown_by(page["case_load_chart"]), page.steps(), settings(page, "case_load_chart")
+    assert drawn == {"Early": "#445566", "A_Pending": "#112233"} and before["folds"] == {"Early": ["A_Submitted", "A_Concept"]}
+
+    page = opened()
+    assert page.steps() == steps and settings(page, "case_load_chart") == before
+    assert shown_by(page["case_load_chart"]) == drawn and list(page["window_slider"].value) == [2, 9]
+    assert page["granularity"].value == "Daily" and page["activity_picker"].value["selected"] == ["Early", "A_Pending"]
+
+    page.choose("time_axis", "Relative time")
+    page = opened()
+    assert page["time_axis"].value == "Relative time" and "days" in page["case_load_chart"].layout.xaxis.title.text
+
+    page.click(page["unfold_buttons"]["Early"])
+    assert page["activity_picker"].value["selected"] == chosen and settings(page, "case_load_chart")["folds"] == {}
+    page = opened()
+    assert page["activity_folds"] == {} and page["activity_picker"].value["selected"] == chosen
+
+
+def test_the_quick_selects_and_the_reset_are_recorded(opened):
+    page = opened()
+    first = settings(page, "case_load_chart")
+    page.click(page["activity_quick_selects"]["W"])
+    assert settings(page, "case_load_chart")["activities"] == ["W_Complete application", "W_Handle leads"]
+    submit(page, ["A_Pending"])
+    page.click(page["activity_quick_selects"]["W"])  # the same button again, after another selection
+    assert page["activity_picker"].value["selected"] == ["W_Complete application", "W_Handle leads"]
+    page.click("include_all_activities")
+    page.choose("granularity", "Daily")
+    page.choose("window_slider", [1, 3])
+    page.choose(page["colour_inputs"]["A_Pending"], {"color": "#112233"})
+    page = opened()
+    assert set(page["activity_picker"].value["selected"]) == set(small_log()[ak.ACTIVITY])
+    assert shown_by(page["case_load_chart"])["A_Pending"] == "#112233" != first["colours"]["A_Pending"]
+    page.click("case_load_reset")
+    assert settings(page, "case_load_chart") == first
+    page = opened()
+    assert settings(page, "case_load_chart") == first
+
+
+def test_the_reset_gives_the_first_window_back(opened):
+    page = opened()
+    page.choose("granularity", "Daily")
+    page.choose("granularity", "Monthly")
+    page.choose("time_axis", "Relative time")
+    page.choose("granularity", "Daily")
+    page.choose("window_slider", [1, 3])
+    page.click("case_load_reset")
+    page.choose("time_axis", "Relative time")
+    page.choose("granularity", "Daily")
+    assert list(page["window_slider"].value)[0] == 0
+
+
+def test_a_fold_that_would_add_activities_asks_first(opened):
+    page = opened()
+    submit(page, ["A_Submitted"])
+    steps = page.steps()
+    fold(page, "Early", ["A_Submitted", "A_Concept"])
+    assert page.steps() == steps and "will also include events from A_Concept" in page.shown("Folding as Early")
+    page.click("cancel_fold")
+    assert page.steps() == steps
+    fold(page, "Early", ["A_Submitted", "A_Concept"])
+    page.click("confirm_fold")
+    assert page.steps() == [*steps, "case_load_chart"] and page["activity_picker"].value["selected"] == ["Early"]
+    page.click(page["unfold_buttons"]["Early"])  # what was selected before the fold
+    assert page["activity_picker"].value["selected"] == ["A_Submitted"]
+
+
+def test_a_filter_keeps_the_choices_of_the_case_load(opened):
+    page = opened()
+    submit(page, ["A_Denied", "A_Concept", "A_Submitted"])
+    fold(page, "Early", ["A_Submitted", "A_Concept"])
+    page.choose(page["colour_inputs"]["A_Denied"], {"color": "#112233"})
+    picker, form = page["activity_picker"], page["fold_form"]
+    page.use_table("case_table", is_one_of("application_outcome", "A_Cancelled"))
+    assert page["activity_picker"] is picker and page["fold_form"] is form  # not made again
+    assert list(shown_by(page["case_load_chart"])) == ["A_Denied", "Early"] and shown_by(page["case_load_chart"])["A_Denied"] == "#112233"
+    assert settings(page, "case_load_chart")["of"] == page["kept_state"]
+    page = opened()
+    assert list(shown_by(page["case_load_chart"])) == ["A_Denied", "Early"]
+
+
+def test_the_case_load_without_activities_or_periods_is_said(opened):
+    page = opened()
+    submit(page, [])
+    page.shown("No activities selected. Choose activities")
+    page = opened()
+    assert page["activity_picker"].value["selected"] == []
+    page.click("include_all_activities")
+    page.use_table("case_table", query="Application_5")  # one case with one event
+    page.shown("No active cases remain for this selection.")
+    page.shown("No complete period in the cases kept")
+
+
+def test_opening_again_with_a_filter_records_nothing(opened):
+    page = opened()
+    page.use_table("case_table", is_one_of("application_outcome", "A_Pending"))
+    steps, drawn = page.steps(), {name: page.artifact(name) for name in CHARTS}
+    page = opened()
+    assert page.steps() == steps and {name: page.artifact(name) for name in CHARTS} == drawn
+
+
+def test_no_chart_is_made_for_a_picture_or_drawn_again_by_its_view():
+    for cell in source().split("@app.cell(hide_code=True)"):
+        assert not ("charts.draw(" in cell and "figure_views" in cell.split("):", 1)[0])

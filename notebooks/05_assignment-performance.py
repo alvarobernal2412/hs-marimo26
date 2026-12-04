@@ -420,7 +420,10 @@ def _(CASE, TIME, case_log, case_window, clear_case_table, full_log, get_case_fi
     mo.stop(
         kept_case_log.empty,
         mo.callout(mo.md(
-            "No case is kept. " + ("Clear or change the filter of the case log, or widen the time frame." if _words else "Widen the time frame.")
+            "No case is kept. " + (
+                'If "Filter in force" is written above the case log, press **Clear** next to it. Otherwise remove the filter or the '
+                "search in the table. Or widen the time frame." if _words else "Widen the time frame."
+            )
         ), kind="warn"),
     )
     event_log = pk.filter_log(full_log, CASE, TIME, cases=kept_case_log[CASE])
@@ -494,7 +497,10 @@ def _(get_global, global_drawn, tables):
 def _(adapter, attribute_classes, mo, pr):
     _saved = pr.settings_of(adapter, "local_attributes")  # the step of the table has the choices too
     _activities = attribute_classes["activity_list"]
-    _chosen = [activity for activity in _saved.get("activities", _activities[:1]) if activity in _activities]
+    _recorded = _saved.get("activities", _activities[:1])
+    _chosen = [activity for activity in _recorded if activity in _activities]
+    if _recorded and not _chosen:  # nothing of it is offered any more (none chosen is a choice too)
+        _chosen = _activities[:1]
     activity_multiselect = mo.ui.multiselect(options=_activities, value=_chosen, label="Select activities to see local attributes")
     hide_case_features_checkbox = mo.ui.checkbox(
         label="Hide attributes that are also case-level attributes", value=bool(_saved.get("hide_case_attributes", False)),
@@ -763,9 +769,9 @@ def _(get_most, most_drawn, tables):
 
 
 @app.cell(hide_code=True)
-def _(adapter, incidence, mo, pr):
+def _(charts, incidence, mo):
     _columns = list(incidence.columns)
-    _saved = pr.settings_of(adapter, "rework_chart").get("activity")  # the step of the chart has the choice
+    _saved = charts.settings("rework_chart").get("activity")  # the step of the chart has the choice
     rework_activity = mo.ui.dropdown(
         options=_columns, value=_saved if _saved in _columns else _columns[0], label="Select activity", searchable=True, allow_select_none=False,
     )
@@ -791,6 +797,846 @@ def _(charts, incidence, kept_state, mo, pk, rework_activity, rework_shown, rewo
 def _(charts, figure_views, rework_chart):
     # ... and this one records its legend and zoom when the student changes them (`rework_chart_view`)
     charts.now("rework_chart", rework_chart, figure_views.value)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Load and Demand Analysis
+
+    ### Case Arrival and Closure
+
+    Each event is counted in the period it happened. **Colour by position in case**: coloured by where it stands, the **first**
+    event of its case (the case arrives), a **middle** one, the **last** one (the case closes) or the **only** one. With
+    **Position of an event among** set to a column (for example the activity, or the lifecycle state on/off), an event's position
+    is counted among the events of its case with the same value of that column: **first** is then the moment a case first reaches
+    that activity or state. **Only the value** narrows the chart to one value of that column.
+
+    **Colour by activity** (or activity with lifecycle): one colour per activity, most frequent first. Click an entry of the
+    legend to hide or show it; double-click it to see only that activity, for example per day to see the load of one activity.
+
+    **Activities** narrows the chart to the application, offer or workflow activities. It is there when the chart is about activities.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(full_log):
+    def values_of(column):
+        """The values of a column of the whole log, not the filtered one: a new filter keeps the choices made below."""
+        return sorted(str(value) for value in full_log[column].dropna().unique())
+
+    return (values_of,)
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, ak, charts, full_log, mo, pk):
+    _saved = charts.settings("arrival_chart")  # the step of the chart has the choices
+
+    def _dropdown(options, saved, default, label):
+        _label = next((name for name, value in options.items() if value == saved), default)
+        return mo.ui.dropdown(options=options, value=_label, label=label, allow_select_none=False)
+
+    _columns = [ACTIVITY, ak.ACTIVITY_EXTENDED, ak.LIFECYCLE_STATE, ak.LIFECYCLE] + [
+        column for column in full_log.columns
+        if column not in (ak.CASE_ID, ak.TIMESTAMP) and full_log[column].dtype == "string" and full_log[column].nunique() <= 50
+    ]
+    _options = {"the case": ""} | {column: column for column in dict.fromkeys(_columns) if column in full_log.columns}
+    arrival_column = _dropdown(_options, _saved.get("column"), "the case", "Position of an event among")
+    arrival_period = _dropdown({"Day": "D", "Week": "W", "Month": "MS"}, _saved.get("period"), "Week", "Period")
+    _colours = {name: name for name in ("Position in case", "Activity", "Activity with lifecycle")}
+    arrival_colour = _dropdown(_colours, _saved.get("colour"), "Position in case", "Colour by")
+    _groups = list(pk.ACTIVITY_SHORTCUTS)
+    arrival_group = mo.ui.radio(
+        options=_groups, value=_saved.get("group") if _saved.get("group") in _groups else _groups[0], label="Activities", inline=True,
+    )
+    return arrival_colour, arrival_column, arrival_group, arrival_period
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, ak, arrival_column, arrival_group, charts, mo, pk, values_of):
+    _column = arrival_column.value
+    _values = values_of(_column) if _column else []
+    if _column in (ACTIVITY, ak.ACTIVITY_EXTENDED):
+        _values = pk.with_prefix(_values, pk.ACTIVITY_SHORTCUTS[arrival_group.value])
+    _saved = charts.settings("arrival_chart")
+    _value = _saved.get("value") if _saved.get("column") == _column else None
+    arrival_value = mo.ui.dropdown(
+        options=_values, value=_value if _value in _values else None, label="Only the value", searchable=True, allow_select_none=True,
+        disabled=not _column,
+    )
+    return (arrival_value,)
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, ak, arrival_colour, arrival_column, arrival_group, arrival_period, arrival_value, mo):
+    _by_position = arrival_colour.value == "Position in case"
+    # whether the first and last event of a case are shown: those can be of any group
+    arrival_about_activities = not _by_position or arrival_column.value in (ACTIVITY, ak.ACTIVITY_EXTENDED)
+    mo.vstack([
+        mo.hstack([arrival_colour, *([arrival_column, arrival_value] if _by_position else []), arrival_period], justify="start", gap=2),
+        *([arrival_group] if arrival_about_activities else []),
+    ])
+    return (arrival_about_activities,)
+
+
+@app.cell(hide_code=True)
+def _(
+    CASE,
+    TIME,
+    activity_column,
+    arrival_about_activities,
+    arrival_colour,
+    arrival_column,
+    arrival_group,
+    arrival_period,
+    arrival_value,
+    charts,
+    event_log,
+    kept_state,
+    mo,
+    pk,
+):
+    _colour, _by, _value = arrival_colour.value, arrival_column.value or None, arrival_value.value
+    _group, _prefix = arrival_group.value, pk.ACTIVITY_SHORTCUTS[arrival_group.value] if arrival_about_activities else ""
+
+    def _draw():
+        _by_position = _colour == "Position in case"
+        _column = _by if _by_position else activity_column(_colour == "Activity with lifecycle")
+        _keep = event_log[_column].str.startswith(_prefix).fillna(False).astype(bool) if _prefix else None
+        if _by_position:
+            _classes = pk.order_classes(event_log, CASE, TIME, by=_by)
+            _title = "Number of events by position in case"
+            if _by:
+                _title = f"Number of events by position among the events of a case with the same {_by}"
+                if _value is not None:
+                    _keep, _title = (event_log[_by] == _value).fillna(False).astype(bool), f"{_title} ({_value})"
+        else:
+            _classes, _title = event_log[_column], f"Number of events by {_colour.lower()}"
+        if _prefix and not (_by_position and _value is not None):
+            _title += f" ({_group} activities)"
+        _events, _classes = (event_log, _classes) if _keep is None else (event_log[_keep], _classes[_keep])
+        if _events.empty:
+            _what = f"{_value} does not happen" if _by_position and _value is not None else f"No {_group} activity happens"
+            return pk.message_figure(f"{_what} in the cases kept.")
+        return pk.arrival_figure(
+            pk.arrival_counts(_events, TIME, _classes, arrival_period.value), _title, legend_title="Position" if _by_position else "Activity",
+        )
+
+    arrival_chart = charts.draw(
+        "arrival_chart",
+        {"colour": _colour, "column": arrival_column.value, "value": _value, "period": arrival_period.value, "group": _group, "of": kept_state},
+        _draw,
+    )
+    charts.show(mo, "arrival_chart", arrival_chart)
+    return (arrival_chart,)
+
+
+@app.cell(hide_code=True)
+def _(arrival_chart, charts, figure_views):
+    charts.now("arrival_chart", arrival_chart, figure_views.value)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Activity Heatmap
+
+    The events of one activity per day, as a calendar: one grid per month, one row per week. Choose the activity and the year;
+    tick the checkbox to choose an activity together with its lifecycle transition. Days without events take the lowest colour of the scale.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(TIME, charts, full_log, mo):
+    _saved = charts.settings("activity_heatmap")
+    _years = [str(year) for year in sorted(full_log[TIME].dt.year.unique())]
+    heatmap_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=bool(_saved.get("lifecycle", False)))
+    heatmap_year = mo.ui.dropdown(
+        options=_years, value=_saved.get("year") if _saved.get("year") in _years else _years[0], label="Select year", allow_select_none=False,
+    )
+    heatmap_log_scale = mo.ui.checkbox(label="Logarithmic colours", value=bool(_saved.get("log_scale", False)))
+    return heatmap_lifecycle, heatmap_log_scale, heatmap_year
+
+
+@app.cell(hide_code=True)
+def _(activity_column, charts, heatmap_lifecycle, mo, values_of):
+    _activities = values_of(activity_column(heatmap_lifecycle.value))
+    _saved = charts.settings("activity_heatmap").get("activity")
+    heatmap_activity = mo.ui.dropdown(
+        options=_activities, value=_saved if _saved in _activities else _activities[0], label="Select activity", searchable=True,
+        allow_select_none=False,
+    )
+    return (heatmap_activity,)
+
+
+@app.cell(hide_code=True)
+def _(heatmap_activity, heatmap_lifecycle, heatmap_log_scale, heatmap_year, mo):
+    mo.vstack([heatmap_lifecycle, mo.hstack([heatmap_activity, heatmap_year, heatmap_log_scale], justify="start", gap=2)])
+    return
+
+
+@app.cell(hide_code=True)
+def _(
+    TIME,
+    activity_column,
+    charts,
+    event_log,
+    heatmap_activity,
+    heatmap_lifecycle,
+    heatmap_log_scale,
+    heatmap_year,
+    kept_state,
+    mo,
+    pk,
+):
+    _activity, _year, _lifecycle = heatmap_activity.value, heatmap_year.value, bool(heatmap_lifecycle.value)
+
+    def _draw():
+        _per_day = pk.activity_day_counts(event_log, TIME, activity_column(_lifecycle), _activity)
+        if int(_year) not in pk.available_years(_per_day):
+            return pk.message_figure(f"{_activity} does not happen in {_year} in the cases kept.")
+        return pk.calendar_heatmap(_per_day, int(_year), f"Occurrences of {_activity}", log_scale=heatmap_log_scale.value)
+
+    activity_heatmap = charts.draw(
+        "activity_heatmap",
+        {"activity": _activity, "lifecycle": _lifecycle, "year": _year, "log_scale": bool(heatmap_log_scale.value), "of": kept_state},
+        _draw,
+    )
+    charts.show(mo, "activity_heatmap", activity_heatmap)
+    return (activity_heatmap,)
+
+
+@app.cell(hide_code=True)
+def _(activity_heatmap, charts, figure_views):
+    charts.now("activity_heatmap", activity_heatmap, figure_views.value)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Case Load
+
+    The number of active cases over time, grouped by the next recorded activity of each case
+    (case load visualization by Marcel Hollenstein). Choose the activities to analyse, then click **Submit**.
+    The chart covers the time frame chosen at the top of the notebook; the time window slider under the chart moves through its
+    periods.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    # The case load visualization (`process_analysis`, in vendor/: put on the path by the first cell)
+    from html import escape
+
+    import case_load_kit as ck
+    from process_analysis.activity_labels import activity_groups
+    from process_analysis.activity_picker import ActivityPicker
+    from process_analysis.case_load_chart import default_activity_colors, default_window, resolve_activity_colors
+    from process_analysis.color_picker import ColorPicker
+
+    return ActivityPicker, ColorPicker, activity_groups, ck, default_activity_colors, default_window, escape, resolve_activity_colors
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    def section(content, class_name=""):
+        return mo.Html(f'<section class="pa-section {class_name}">{content}</section>')
+
+    def hint(text):
+        return mo.md(text).style({
+            "color": "var(--pa-muted)", "font-size": "0.85rem",
+            "font-family": "ui-sans-serif, system-ui, sans-serif",
+        })
+
+    return hint, section
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, CASE, TIME, ak, ck, full_log):
+    case_loads = ck.CaseLoads(full_log, CASE, ACTIVITY, TIME, ak.LIFECYCLE)
+    return (case_loads,)
+
+
+@app.cell(hide_code=True)
+def _(case_loads, charts, mo):
+    # What the callbacks of the controls need to know but must not depend on (a control that is made again loses what is being typed):
+    # the window and where it belongs, the activities selected, what a fold replaced, and the colours of the folds.
+    _saved = charts.settings("case_load_chart")
+    case_load_now = {
+        "window": {key: _saved.get(key) for key in ("of", "axis", "period", "window")}, "selected": [], "before_fold": {},
+        "fold_colours": dict(_saved["colours"]) if isinstance(_saved.get("colours"), dict) else {},
+    }
+
+    def _reset(clicks):
+        case_load_now.update(window={}, before_fold={}, fold_colours={})
+        return clicks + 1
+
+    _ = case_loads
+    case_load_reset = mo.ui.button(value=0, on_click=_reset, label="Reset view")
+    return case_load_now, case_load_reset
+
+
+@app.cell(hide_code=True)
+def _(ColorPicker, case_load_reset, case_loads, charts, ck, default_activity_colors, mo):
+    # The controls as they were left, or as they are at first when "Reset view" was pressed. They are of the whole log: a filter keeps them.
+    _saved = {} if case_load_reset.value else charts.settings("case_load_chart")
+    case_load_start = ck.choices_of(_saved, case_loads.activities, case_loads.defaults())
+    time_axis = mo.ui.dropdown(options=ck.AXES, value=case_load_start["axis"], label="Time axis", full_width=True, allow_select_none=False)
+    granularity = mo.ui.dropdown(options=ck.PERIODS, value=case_load_start["period"], label="Period", full_width=True, allow_select_none=False)
+    default_colours = default_activity_colors(case_loads.activities)
+    _colours = _saved["colours"] if isinstance(_saved.get("colours"), dict) else {}
+    colour_inputs = mo.ui.dictionary({
+        activity: mo.ui.anywidget(ColorPicker(color=str(_colours.get(activity, colour)), default_color=colour))
+        for activity, colour in default_colours.items()
+    })
+    return case_load_start, colour_inputs, default_colours, granularity, time_axis
+
+
+@app.cell(hide_code=True)
+def _(case_load_start, mo):
+    # the selection the activity picker starts with; the folds; the fold that waits for a "yes", and whether the panel stays open
+    get_preset, set_preset = mo.state(case_load_start["activities"])
+    get_folds, set_folds = mo.state(case_load_start["folds"])
+    get_fold_review, set_fold_review = mo.state((None, False), allow_self_loops=True)
+    return get_fold_review, get_folds, get_preset, set_fold_review, set_folds, set_preset
+
+
+@app.cell(hide_code=True)
+def _(case_loads, ck, get_folds):
+    activity_folds = get_folds()
+    activity_options = ck.folded(case_loads.activities, activity_folds)
+    return activity_folds, activity_options
+
+
+@app.cell(hide_code=True)
+def _(activity_groups, activity_options, case_load_now, mo, set_preset):
+    def _select(names):
+        case_load_now["before_fold"].clear()
+        set_preset(names)
+
+    activity_quick_selects = {
+        prefix: mo.ui.button(
+            on_click=lambda _, names=names: _select(list(names)), label=f"Select all {prefix}",
+            tooltip=f"Select only these {len(names)} activities and update the chart.",
+        )
+        for prefix, names in activity_groups({name: name for name in activity_options}).items()
+    }
+    include_all_activities = mo.ui.button(on_click=lambda _: _select(list(activity_options)), label="Include all activities")
+    return activity_quick_selects, include_all_activities
+
+
+@app.cell(hide_code=True)
+def _(ActivityPicker, activity_options, case_load_now, get_preset, mo):
+    def _forget(change):  # an activity chosen by hand is no longer what a fold replaced
+        for activity in (set(change.old) ^ set(change.new)).union(change.owner.selection_targets):
+            case_load_now["before_fold"].pop(activity, None)
+
+    _picker = ActivityPicker(options=[(name, name) for name in activity_options], selected=list(get_preset()))
+    _picker.observe(_forget, names="selected")
+    activity_picker = mo.ui.anywidget(_picker)
+    return (activity_picker,)
+
+
+@app.cell(hide_code=True)
+def _(activity_folds, activity_options, activity_picker, case_load_now, granularity, time_axis):
+    # Everything the bars are counted from: the periods and the counts are read from this dict, which is also what the step records.
+    case_load_choices = {
+        "axis": time_axis.value, "period": granularity.value, "folds": activity_folds,
+        "activities": [name for name in dict.fromkeys(activity_picker.value["selected"]) if name in activity_options],
+    }
+    case_load_now["selected"] = case_load_choices["activities"]
+    return (case_load_choices,)
+
+
+@app.cell(hide_code=True)
+def _(activity_folds, case_load_now, case_loads, ck, get_fold_review, mo, set_fold_review, set_folds, set_preset):
+    _available = [name for name in case_loads.activities if not any(name in members for members in activity_folds.values())]
+
+    def _problem(values):
+        try:
+            ck.new_fold(case_loads.activities, activity_folds, (values or {}).get("name", ""), (values or {}).get("members", []))
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def apply_fold(name, members, agreed=()):
+        """Fold, or ask first when that would also include activities that are not selected now."""
+        _selected = case_load_now["selected"]
+        _added = [] if set(_selected).isdisjoint(members) else [activity for activity in members if activity not in _selected]
+        if set(_added) - set(agreed):
+            set_fold_review(((name, members, _added), True))
+            return
+        case_load_now["before_fold"][name] = [activity for activity in _selected if activity in members]
+        set_preset(list(dict.fromkeys(name if activity in members else activity for activity in _selected)))
+        set_fold_review((None, False))
+        set_folds({**activity_folds, name: members})
+
+    def _submit(values):
+        if values is not None:
+            apply_fold(*ck.new_fold(case_loads.activities, activity_folds, values["name"], values["members"]))
+
+    def _unfold(name):
+        _members = case_load_now["before_fold"].pop(name, None) or activity_folds[name]
+        set_preset([part for activity in case_load_now["selected"] for part in (_members if activity == name else [activity])])
+        set_fold_review((None, False))
+        set_folds({other: members for other, members in activity_folds.items() if other != name})
+
+    fold_form = None
+    if get_fold_review()[0] is None and len(_available) >= 2:
+        fold_form = mo.md("{members}\n\n{name}").batch(
+            members=mo.ui.multiselect(_available, label="Activities to fold", full_width=True),
+            name=mo.ui.text(label="New activity name", placeholder="e.g. Release", full_width=True),
+        ).form(bordered=False, submit_button_label="Fold activities", validate=_problem, on_change=_submit)
+    unfold_buttons = {name: mo.ui.button(label="Unfold", on_click=lambda _, name=name: _unfold(name)) for name in activity_folds}
+    return apply_fold, fold_form, unfold_buttons
+
+
+@app.cell(hide_code=True)
+def _(activity_folds, apply_fold, escape, fold_form, get_fold_review, hint, mo, set_fold_review, unfold_buttons):
+    _pending, _keep_open = get_fold_review()
+    confirm_fold = cancel_fold = None
+    if _pending is not None:
+        _name, _members, _added = _pending
+        confirm_fold = mo.ui.button(label="Apply fold", on_click=lambda _: apply_fold(*_pending))
+        cancel_fold = mo.ui.button(label="Cancel", on_click=lambda _: set_fold_review((None, True)))
+        _editor = mo.vstack([
+            mo.callout(mo.Html(escape(f"Folding as {_name} will also include events from {', '.join(_added)}.")), kind="warn"),
+            mo.hstack([confirm_fold, cancel_fold], justify="start", wrap=True),
+        ])
+    else:
+        _editor = fold_form if fold_form is not None else hint("At least two available activities are needed to create another fold.")
+    folding_panel = mo.accordion({"Activity folding": mo.vstack([
+        hint("Choose two or more activities to replace with a shared name in this analysis."),
+        _editor,
+        *(
+            mo.vstack([
+                mo.Html(f"<strong>{escape(_name)}</strong><br>{escape(', '.join(_members))}").style({"overflow-wrap": "anywhere"}),
+                unfold_buttons[_name],
+            ], gap=0.25)
+            for _name, _members in activity_folds.items()
+        ),
+    ])}, expanded=bool(activity_folds) or _keep_open)
+    return cancel_fold, confirm_fold, folding_panel
+
+
+@app.cell(hide_code=True)
+def _(ColorPicker, activity_folds, case_load_now, default_colours, mo):
+    default_fold_colours = {name: default_colours[members[0]] for name, members in activity_folds.items()}
+    for _gone in set(case_load_now["fold_colours"]) - set(activity_folds):
+        del case_load_now["fold_colours"][_gone]
+    fold_colour_inputs = mo.ui.dictionary({
+        name: mo.ui.anywidget(ColorPicker(color=str(case_load_now["fold_colours"].get(name, colour)), default_color=colour))
+        for name, colour in default_fold_colours.items()
+    }, on_change=lambda values: case_load_now["fold_colours"].update({name: value["color"] for name, value in values.items() if "color" in value}))
+    return default_fold_colours, fold_colour_inputs
+
+
+@app.cell(hide_code=True)
+def _(activity_options, case_load_reset, mo):
+    case_load_reset  # "Reset view"
+    # only says which colour is edited: it changes nothing in the chart and is not recorded
+    colour_activity = mo.ui.dropdown(
+        options=activity_options, value=activity_options[0], searchable=True, label="Activity to recolor", full_width=True, allow_select_none=False,
+    )
+    return (colour_activity,)
+
+
+@app.cell(hide_code=True)
+def _(colour_inputs, default_colours, default_fold_colours, fold_colour_inputs, resolve_activity_colors):
+    activity_colours, _ = resolve_activity_colors({**default_colours, **default_fold_colours}, {
+        name: inputs[name].value["color"] for inputs in (colour_inputs, fold_colour_inputs) for name in inputs.elements
+    })
+    return (activity_colours,)
+
+
+@app.cell(hide_code=True)
+def _(case_loads, event_log, mo):
+    with mo.status.spinner(title="Preparing the case load…"):
+        case_load = case_loads.of(event_log)
+    return (case_load,)
+
+
+@app.cell(hide_code=True)
+def _(case_load, case_load_choices, escape, hint, mo):
+    _prepared, _selected = case_load.prepared(case_load_choices), case_load_choices["activities"]
+    _summary = hint(
+        f"{len(_selected)} of {len(_prepared.activity_labels)} activities · "
+        f"{len(_prepared.events):,} of {len(case_load.log.events):,} events retained"
+    )
+    _waited_for = set(_prepared.intervals["next_activity"])
+    _without = [name for name in _selected if name not in _waited_for]
+    if not _selected:
+        selection_status = mo.callout("No activities selected. Choose activities and click Submit, or include all activities.", kind="info")
+    elif _prepared.intervals.empty:
+        selection_status = mo.vstack([_summary, mo.callout("No active cases remain for this selection.", kind="info")])
+    elif _without:
+        selection_status = mo.vstack([_summary, mo.callout(mo.Html(escape(
+            f"No active time leads to these activities in the selected case sequences: {', '.join(_without)}. "
+            "They do not happen in the cases kept, they are the first event of their cases (a case counts from its first event), "
+            "or they happen at the same timestamp as the event before them, which adds no active time."
+        )), kind="info")])
+    else:
+        selection_status = _summary
+    return (selection_status,)
+
+
+@app.cell(hide_code=True)
+def _(
+    activity_picker,
+    activity_quick_selects,
+    case_load,
+    case_load_choices,
+    case_load_reset,
+    granularity,
+    hint,
+    include_all_activities,
+    mo,
+    section,
+    selection_status,
+    time_axis,
+):
+    _relative = case_load_choices["axis"] == "Relative time"
+    _hints = [hint("Each case starts at its first event.")] if _relative else []
+    if _relative and case_load_choices["period"] == "Monthly":
+        _hints.append(hint("Monthly uses fixed 30-day periods."))
+    mo.vstack([
+        section(mo.Html(
+            f'<div class="pa-source"><span>Loan applications</span>'
+            f'<span>{case_load.log.events.case_id.nunique():,} cases · {len(case_load.log.events):,} events</span></div>'
+        ), "pa-overview"),
+        section(mo.vstack([
+            mo.hstack([time_axis, granularity, *_hints], justify="start", align="end", wrap=True, gap=1),
+            activity_picker,
+            hint("Quick selects replace the selection and apply immediately."),
+            mo.hstack(list(activity_quick_selects.values()), justify="start", wrap=True),
+            mo.hstack([include_all_activities, case_load_reset], justify="start", wrap=True),
+            selection_status,
+        ], gap=1), "pa-controls"),
+    ])
+    return
+
+
+@app.cell(hide_code=True)
+def _(case_load, case_load_choices, case_load_now, case_load_reset, default_window, kept_state, mo):
+    case_load_reset  # "Reset view"
+    # the window stays as long as it is of the same periods of the same cases
+    _count, _last = len(case_load.periods(case_load_choices)), case_load_now["window"]
+    _window = default_window(_count, case_load_choices["period"], relative=case_load_choices["axis"] == "Relative time")
+    if all(_last.get(key) == value for key, value in {
+        "of": kept_state, "axis": case_load_choices["axis"], "period": case_load_choices["period"],
+    }.items()) and _last["window"] and _last["window"][1] < _count:
+        _window = _last["window"]
+    window_slider = mo.ui.range_slider(
+        start=0, stop=max(1, _count - 1), step=1, value=[int(_window[0]), int(_window[1])], debounce=True, show_value=False, full_width=True,
+        disabled=_count < 2, label="Time window",
+    )
+    return (window_slider,)
+
+
+@app.cell(hide_code=True)
+def _(
+    activity_colours,
+    case_load,
+    case_load_choices,
+    case_load_now,
+    charts,
+    escape,
+    hint,
+    kept_state,
+    mo,
+    pr,
+    section,
+    window_slider,
+):
+    _settings = {
+        **case_load_choices, "window": [int(position) for position in window_slider.value], "colours": activity_colours,
+        "labels": case_load.labels(case_load_choices), "of": kept_state,
+    }
+    case_load_now["window"] = _settings
+    case_load_chart = charts.draw("case_load_chart", _settings, lambda: pr.case_load_chart(
+        case_load.periods(_settings), case_load.counts(_settings), pr.step_text(_settings),
+    ))
+    _periods, _relative = case_load.periods(_settings), _settings["axis"] == "Relative time"
+    _message, _endpoints = "", hint("")
+    if _periods.empty:
+        _caption = "No active case intervals for this selection." if _relative else "No complete period in the cases kept: choose a shorter period."
+    else:
+        _first, _last = _settings["window"]
+        _format = "%d %b %Y %H:%M" if _settings["period"] == "Hourly" else "%d %b %Y"
+
+        def _label(when):
+            return str(when) if _relative else when.strftime(_format)
+
+        _starts, _ends = _periods["period_start"], _periods["period_end"]
+        _caption = (
+            f"{_label(_starts.iloc[_first])} – {_label(_ends.iloc[_last])} "
+            f"· {_last - _first + 1} periods · {'since case start' if _relative else 'UTC'}"
+        )
+        _endpoints = mo.hstack([hint(_label(_starts.iloc[0])), hint(_label(_ends.iloc[-1]))])
+        _seen = case_load.counts(_settings).iloc[_first:_last + 1].reindex(columns=_settings["activities"], fill_value=0)
+        _empty = _seen.columns[~_seen.any()].tolist()
+        if _empty:
+            _message = (
+                f"No active cases at {_settings['period'].lower()} snapshots in this visible window for: {', '.join(_empty)}. "
+                "These activities remain selected and in the legend."
+            )
+    section(mo.vstack([
+        mo.Html(f'<div class="pa-plot">{charts.show(mo, "case_load_chart", case_load_chart).text}</div>'),
+        mo.vstack([hint(_caption), window_slider, _endpoints, mo.Html(escape(_message))], gap=0.4).style({"padding": "0.75rem 0.25rem 0"}),
+    ], gap=0.25), "pa-chart")
+    return (case_load_chart,)
+
+
+@app.cell(hide_code=True)
+def _(case_load, folding_panel):
+    _ = case_load  # appears with the chart
+    folding_panel
+    return
+
+
+@app.cell(hide_code=True)
+def _(case_load, colour_activity, colour_inputs, fold_colour_inputs, hint, mo):
+    _ = case_load  # appears with the chart
+    _name = colour_activity.value
+    mo.accordion({
+        "Activity colors": mo.vstack([
+            colour_activity,
+            (colour_inputs if _name in colour_inputs.elements else fold_colour_inputs)[_name],
+            hint("Pick a swatch or choose any color. Changes apply automatically."),
+        ]),
+        "Notes": hint("""
+            In Calendar time, bars count active cases at the next period boundary (UTC),
+            either the next hour or the following midnight.
+            Weeks run Monday–Sunday; the final incomplete period is omitted.
+            The time frame at the top of the notebook sets the dates.
+
+            In Relative time, each case starts at zero at its first event.
+            Bars count active cases at the beginning of each elapsed period across all
+            retained cases. Monthly uses 30-day periods. The slider changes the visible
+            window in either view.
+
+            Colors show each case's next recorded activity among those selected.
+            Removing an activity removes its events and rebuilds the case sequences.
+            Edit the activity selection, then click Submit to update the chart.
+            A case counts from its first event: the time before its first selected
+            activity is active time with that activity next.
+            Repeated activities and lifecycle transitions remain in order.
+            Cases count during [event time, next event time); the final event ends
+            the observed lifetime. This is a retrospective view of the log.
+
+            The initial five activities are ranked by monthly snapshot counts of the whole log.
+            The activity list is alphabetical. Quick selects replace the selection
+            with a group of activities and update the chart immediately.
+            Include all activities clears the activity filter. Reset view restores
+            the initial selection, time axis, period, window and colors, and clears folds.
+        """),
+    }, multiple=True)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Cycle Time Analysis
+
+    ### Delay Histogram
+
+    The time from one point of a case to another, for every case that has both: from the first or last occurrence of an activity
+    (or the first or last event of the case) to the first or last occurrence of another. Tick the checkbox to include the lifecycle
+    transition in the activity and focus on one part of its lifecycle.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(charts, full_log, mo):
+    _ = full_log  # appears with the log
+    _saved = charts.settings("delay_histogram")
+
+    def _one_of(options, saved, default, label):
+        return mo.ui.dropdown(options=options, value=saved if saved in options else default, label=label, allow_select_none=False)
+
+    delay_lifecycle = mo.ui.checkbox(label="Include activity lifecycle?", value=bool(_saved.get("lifecycle", False)))
+    delay_from_which = _one_of(["first", "last"], _saved.get("from_which"), "first", "occurrence")
+    delay_to_which = _one_of(["first", "last"], _saved.get("to_which"), "last", "occurrence")
+    delay_unit = _one_of({"hours": "h", "days": "D", "weeks": "W"}, _saved.get("unit"), "days", "Unit")
+    _bins = _saved.get("bins")
+    delay_bins = mo.ui.slider(
+        start=10, stop=200, step=10, value=_bins if _bins in range(10, 201, 10) else 50, label="Bars", show_value=True, debounce=True,
+    )
+    return delay_bins, delay_from_which, delay_lifecycle, delay_to_which, delay_unit
+
+
+@app.cell(hide_code=True)
+def _(activity_column, charts, delay_lifecycle, mo, values_of):
+    ANY_EVENT = "Any event of the case"
+    _options, _saved = [ANY_EVENT] + values_of(activity_column(delay_lifecycle.value)), charts.settings("delay_histogram")
+
+    def _dropdown(saved, label):
+        return mo.ui.dropdown(
+            options=_options, value=saved if saved in _options else ANY_EVENT, label=label, searchable=True, allow_select_none=False,
+        )
+
+    delay_from, delay_to = _dropdown(_saved.get("from"), "From"), _dropdown(_saved.get("to"), "To")
+    return ANY_EVENT, delay_from, delay_to
+
+
+@app.cell(hide_code=True)
+def _(delay_bins, delay_from, delay_from_which, delay_lifecycle, delay_to, delay_to_which, delay_unit, mo):
+    mo.vstack([
+        delay_lifecycle,
+        mo.hstack([delay_from, delay_from_which, delay_to, delay_to_which], justify="start", gap=2),
+        mo.hstack([delay_unit, delay_bins], justify="start", gap=2),
+    ])
+    return
+
+
+@app.cell(hide_code=True)
+def _(
+    ANY_EVENT,
+    CASE,
+    TIME,
+    activity_column,
+    charts,
+    delay_bins,
+    delay_from,
+    delay_from_which,
+    delay_lifecycle,
+    delay_to,
+    delay_to_which,
+    delay_unit,
+    event_log,
+    kept_state,
+    mo,
+    pk,
+):
+    _lifecycle, _unit, _bins = bool(delay_lifecycle.value), delay_unit.selected_key, delay_bins.value
+    _start = (None if delay_from.value == ANY_EVENT else delay_from.value, delay_from_which.value)
+    _end = (None if delay_to.value == ANY_EVENT else delay_to.value, delay_to_which.value)
+
+    def _draw():
+        if _start == _end:
+            return pk.message_figure("From and To are the same moment, so there is no delay: choose another one.")
+        _delays = pk.case_delays(event_log, CASE, TIME, activity_column(_lifecycle), _start, _end, unit=delay_unit.value)
+        if _delays.empty:
+            return pk.message_figure("No case kept has both of these activities.")
+        if not (_delays["delay"] >= 0).any():
+            return pk.message_figure("In every case the end comes before the start: exchange From and To.")
+        return pk.delay_histogram(_delays, bins=_bins, unit=delay_unit.value)
+
+    delay_histogram = charts.draw("delay_histogram", {
+        "from": delay_from.value, "from_which": delay_from_which.value, "to": delay_to.value, "to_which": delay_to_which.value,
+        "unit": _unit, "bins": _bins, "lifecycle": _lifecycle, "of": kept_state,
+    }, _draw)
+    charts.show(mo, "delay_histogram", delay_histogram)
+    return (delay_histogram,)
+
+
+@app.cell(hide_code=True)
+def _(charts, delay_histogram, figure_views):
+    charts.now("delay_histogram", delay_histogram, figure_views.value)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Performance Spectrum
+
+    One line per case, from its first occurrence of the **source** activity (top) to the first occurrence of the **target**
+    activity after it (bottom), placed on the calendar (or, with **Time axis**, on the relative log time: the time since the first
+    event of the log). Steep lines are fast cases, flat lines slow ones; how they change along the log shows how the performance
+    between the two activities changes over time. Use the slider under the chart to zoom into a part of the log.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, charts, mo, values_of):
+    _activities, _saved = values_of(ACTIVITY), charts.settings("performance_spectrum")
+
+    def _dropdown(saved, label):  # no pair is chosen for the student: the chart appears once a source and a target are chosen
+        return mo.ui.dropdown(
+            options=_activities, value=saved if saved in _activities else None, label=label, searchable=True, allow_select_none=True,
+        )
+
+    spectrum_source, spectrum_target = _dropdown(_saved.get("source"), "Source activity"), _dropdown(_saved.get("target"), "Target activity")
+    _units = {"Calendar time": "", "Relative log time in hours": "h", "Relative log time in days": "D", "Relative log time in weeks": "W"}
+    spectrum_unit = mo.ui.dropdown(
+        options=_units, value=_saved["axis"] if _saved.get("axis") in _units else "Calendar time", label="Time axis", allow_select_none=False,
+    )
+    mo.hstack([spectrum_source, spectrum_target, spectrum_unit], justify="start", gap=2)
+    return spectrum_source, spectrum_target, spectrum_unit
+
+
+@app.cell(hide_code=True)
+def _(ACTIVITY, CASE, TIME, charts, event_log, kept_state, mo, pk, spectrum_source, spectrum_target):
+    spectrum_total = 0
+    if spectrum_source.value and spectrum_target.value:
+        _, spectrum_total = pk.spectrum_segments(event_log, CASE, TIME, ACTIVITY, spectrum_source.value, spectrum_target.value, limit=0)
+    # as it was left, for the same activities and the same cases
+    _saved = charts.settings("performance_spectrum")
+    _same = [_saved.get(key) for key in ("source", "target", "of")] == [spectrum_source.value, spectrum_target.value, kept_state]
+    _cases = _saved["cases"] if _same and isinstance(_saved.get("cases"), int) else 2000
+    spectrum_limit = mo.ui.slider(
+        start=0, stop=max(spectrum_total, 1), value=min(_cases, spectrum_total), step=1, label="Cases shown", show_value=True, full_width=True,
+        debounce=True,
+    )
+    spectrum_limit if spectrum_total else None
+    return spectrum_limit, spectrum_total
+
+
+@app.cell(hide_code=True)
+def _(
+    ACTIVITY,
+    CASE,
+    TIME,
+    charts,
+    event_log,
+    kept_state,
+    mo,
+    pk,
+    spectrum_limit,
+    spectrum_source,
+    spectrum_target,
+    spectrum_total,
+    spectrum_unit,
+):
+    _source, _target, _unit = spectrum_source.value, spectrum_target.value, spectrum_unit.value or None
+
+    def _draw():
+        if _source is None or _target is None:
+            _missing = " and ".join(name for name, value in (("a source", _source), ("a target", _target)) if value is None)
+            return pk.message_figure(f"Choose {_missing} activity to draw the performance spectrum.")
+        if not spectrum_total:
+            return pk.message_figure(
+                f"No case kept has {_source} twice: choose other activities." if _source == _target
+                else f"No case kept has {_target} at or after {_source}: choose other activities."
+            )
+        _segments, _ = pk.spectrum_segments(event_log, CASE, TIME, ACTIVITY, _source, _target, unit=_unit, limit=spectrum_limit.value)
+        return pk.spectrum_figure(_segments, _source, _target, _unit)
+
+    performance_spectrum = charts.draw("performance_spectrum", {
+        "source": _source, "target": _target, "axis": spectrum_unit.selected_key, "cases": spectrum_limit.value, "of": kept_state,
+    }, _draw)
+    mo.vstack([
+        *([mo.md(
+            f"Showing **{spectrum_limit.value:,}** of the **{spectrum_total:,}** cases that have both activities (spread evenly over the log)."
+        )] if spectrum_total else []),
+        charts.show(mo, "performance_spectrum", performance_spectrum),
+    ])
+    return (performance_spectrum,)
+
+
+@app.cell(hide_code=True)
+def _(charts, figure_views, performance_spectrum):
+    charts.now("performance_spectrum", performance_spectrum, figure_views.value)
     return
 
 

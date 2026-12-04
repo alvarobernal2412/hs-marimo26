@@ -760,7 +760,8 @@ def follow_table(table, on_change):
     """`table` (a `mo.ui.table`), calling `on_change(view)` each time the student changes how it is shown: its column filters, its
     sort or its search box. `view` is plain data, `{"filters": [...], "sort": [{"by", "descending"}], "query": str}`, with `filters`
     as `table_filters` gives them. Another page of the same view reports nothing. Like `follow_filters` (which it leaves as it is), it
-    wraps the table's "search" function once and reports nothing outside a running notebook."""
+    wraps the table's "search" function once and reports nothing outside a running notebook. An `on_change` with the attribute
+    `with_table` is called as `on_change(view, table)`: the table has just found the rows of the view."""
     try:
         from marimo._runtime.context import get_context
 
@@ -780,7 +781,7 @@ def follow_table(table, on_change):
             }
             if view != last["view"]:
                 last["view"] = view
-                on_change(view)
+                on_change(view, *([table] if getattr(on_change, "with_table", False) else []))
                 _run_queued_state_updates()
             return response
 

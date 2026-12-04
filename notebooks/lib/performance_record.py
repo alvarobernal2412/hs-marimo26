@@ -335,6 +335,17 @@ def change_recorder(rt, adapter):
     return record, state_of
 
 
+def _found(table, drawn: pd.DataFrame) -> pd.DataFrame | None:
+    """The rows of `drawn` (what the table was drawn with) that the table itself has just found for its filter, search and sort
+    (`mo.ui.table._searched_manager`, private, marimo 0.25.2), or None when they cannot be told."""
+    try:
+        rows = _marimo_table()[3](table._searched_manager.data).index
+        whole = _marimo_table()[3](table._manager.data).index
+        return drawn.iloc[rows.to_numpy()] if whole.equals(pd.RangeIndex(len(drawn))) else None
+    except Exception:
+        return None
+
+
 class Tables:
     """The tables of the notebook, each with a step name of its own: how the student filtered, sorted and searched it.
 
@@ -377,23 +388,37 @@ class Tables:
 
     def draw(self, name: str, frame: pd.DataFrame, **about) -> pd.DataFrame:
         """The rows to show, recorded as the step `name`."""
+        for other, (_, what) in list(self._drawn.items()):  # a table in a hidden tab, of cases that are no longer the ones kept
+            if "of" in about and what.get("of", about["of"]) != about["of"]:
+                del self._drawn[other]
+                self._kept.pop(other, None)
         self._views[name] = self._starts[name] = _on_columns(self.view(name), frame.columns)
         self._drawn[name] = (frame, about)
         self._step(name)
-        return self._rows(name)
+        rows = self._rows(name)
+        # marimo shows the row numbers as a column of their own ("Index0") when they have gaps or another order
+        if rows.index.nlevels == 1 and rows.index.name is None and pd.api.types.is_integer_dtype(rows.index):
+            rows = rows.reset_index(drop=True)
+        return rows
 
     def follow(self, name: str, on_view, on_rows=None):
         """What `ak.follow_table` calls: keeps the new view, then calls `on_view(text)` (a `mo.state` setter), and `on_rows(text)` only
         when the rows that are kept can differ (not for another sort)."""
-        start = self._starts[name]
+        start, drawn = self._starts[name], self._rows(name)
+        frame = self._drawn[name][0]
 
-        def changed(view):
+        def changed(view, table=None):
             before, now = self.view(name), _within(start, view)
             self._views[name] = now
+            # the search of all events takes seconds: take the rows the table has found (not with two sorts, where ties can differ)
+            rows = None if table is None or (start["sort"] and view["sort"]) else _found(table, drawn)
+            if rows is not None and name in self._drawn and self._drawn[name][0] is frame:
+                self._kept[name] = (frame, now, rows)
             on_view(step_text(now))
             if on_rows is not None and {**before, "sort": []} != {**now, "sort": []}:
                 on_rows(step_text(now))
 
+        changed.with_table = True
         return changed
 
     def told(self, mo, name: str, clear, start: str = "As you left it") -> list:
@@ -437,13 +462,24 @@ class Charts:
     def __init__(self, adapter, record, state_of, refresh=lambda: None):
         self._adapter, self._record, self._state_of, self._refresh = adapter, record, state_of, refresh
         self._views: dict = {}  # state of a chart -> the view recorded for it, None when there is none
+        self._settings: dict | None = None  # step name -> the settings it was recorded with last
+        self._stored: set = set()  # the states of the history as it was before the first chart was drawn
+
+    def settings(self, name: str) -> dict:
+        """What the chart `name` was drawn with last, now or before the notebook was opened: what its controls start with. The history
+        is read once, not at every call as with `settings_of` (after each new step that takes the whole history again)."""
+        if self._settings is None:
+            nodes = self._adapter.get_tree().nodes
+            self._stored = set(nodes)
+            self._settings = {step: settings_of(self._adapter, step) for step in {node.operation.name for node in nodes.values()}}
+        return self._settings.get(name, {})
 
     def _recorded(self, name: str):
         from provenance_widget.figure_view import last_view
 
         state = self._state_of(name)
-        if state not in self._views:  # read once: it takes the whole history
-            self._views[state] = last_view(self._adapter, f"{name}_view", state)
+        if state not in self._views:  # only a chart of the stored history can have one already (reading the history takes time)
+            self._views[state] = last_view(self._adapter, f"{name}_view", state) if state in self._stored else None
         return self._views[state]
 
     def draw(self, name: str, settings: dict, make):
@@ -454,15 +490,21 @@ class Charts:
         def chart(settings):
             return make()
 
-        return self._record([name], chart, step_text(settings), name=name)
+        self.settings(name)
+        text = step_text(settings)
+        figure = self._record([name], chart, text, name=name)
+        self._settings[name] = _read(text)
+        return figure
 
     def show(self, mo, name: str, figure):
-        """The chart for the page, with the legend and zoom it was left with."""
+        """The chart for the page, with the legend and zoom it was left with. Without the buttons that select bars with a box or a lasso:
+        they change how the chart looks, and only the legend and the zoom are recorded."""
         from provenance_widget.display import show_chart
         from provenance_widget.figure_view import watched_view, with_view
 
         state, view = self._state_of(name), self._recorded(name)
-        shown = mo.as_html(with_view(figure, view) if view else figure)
+        shown = with_view(figure, view or "{}")  # a copy: the recorded figure stays as it is
+        shown = mo.as_html(shown.update_layout(modebar_remove=["select2d", "lasso2d"]))
         return watched_view(mo, show_chart(shown, artifact_id=state, artifact_name=name), state, view or "{}")
 
     def now(self, name: str, figure, reported: dict | None):

@@ -218,7 +218,7 @@ def spectrum_segments(
     log = log.assign(**{time_col: _naive_utc(log[time_col])}) if unit is None else log
     sources = log[log[activity_col] == source].groupby(case_col, sort=False)[time_col].min().rename("source")
     targets = log.loc[log[activity_col] == target, [case_col, time_col]].rename(columns={time_col: "target"})
-    paired = targets.join(sources, on=case_col, how="inner")
+    paired = targets.join(sources, on=case_col, how="inner").reset_index(drop=True)  # (an empty join takes the case as its index)
     # from an activity to itself: its next occurrence, not the same event again (which would only draw zero-length lines)
     paired = paired[paired["target"] > paired["source"]] if source == target else paired[paired["target"] >= paired["source"]]
     paired = paired.groupby(case_col, sort=False).agg(source=("source", "first"), target=("target", "min"))
@@ -264,6 +264,16 @@ def count_histogram(values: pd.Series, title: str) -> go.Figure:
     counts = values.value_counts().sort_index()
     figure = go.Figure(go.Bar(x=counts.index.to_list(), y=counts.to_numpy(), marker_color="#2b7bba"))
     figure.update_layout(title=title, bargap=0.2, xaxis_title=str(values.name), yaxis_title="Number of cases")
+    return figure
+
+
+def message_figure(text: str) -> go.Figure:
+    """A chart that only says why there is nothing to draw, so that this too is a step that can be annotated."""
+    figure = go.Figure()
+    figure.add_annotation(text=text, x=0.5, y=0.5, xref="paper", yref="paper", showarrow=False, font={"size": 14})
+    figure.update_xaxes(visible=False, fixedrange=True)
+    figure.update_yaxes(visible=False, fixedrange=True)
+    figure.update_layout(height=140, margin={"l": 20, "r": 20, "t": 20, "b": 20}, plot_bgcolor="rgba(0,0,0,0)")
     return figure
 
 
