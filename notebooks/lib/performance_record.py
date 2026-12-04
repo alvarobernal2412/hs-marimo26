@@ -382,7 +382,10 @@ class Tables:
         about = self._drawn[name][1]
 
         def table(view):
-            return self._rows(name).head(ROWS_STORED)
+            rows = self._rows(name)
+            stored = rows.head(ROWS_STORED).copy()
+            stored.attrs.update(pw_total_rows=len(rows), pw_total_columns=rows.shape[1])  # the size the report tells
+            return stored
 
         return self._record([name], table, step_text({**about, **self.view(name)}), name=name)
 
