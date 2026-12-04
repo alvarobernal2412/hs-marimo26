@@ -751,6 +751,9 @@ def test_the_spectrum_starts_without_activities_and_its_choices_come_back(opened
         "A_Create Application", "A_Pending", "D", 2]
     page.choose("spectrum_source", "A_Pending")  # from an activity to itself, and it never happens twice
     assert says(page["performance_spectrum"]) == "No case kept has A_Pending twice: choose other activities."
+    shown = next(html.unescape(output) for output in page.outputs.values() if 'data-pw-artifact-name="performance_spectrum"' in output)
+    assert "lines+markers" in html.unescape(shown)  # marimo gives a chart of lines without points the buttons to select them
+    assert page["performance_spectrum"].data[0].mode == "lines"  # only the chart on the page
 
 
 # --- the case load ---------------------------------------------------------------------------------------------------------------

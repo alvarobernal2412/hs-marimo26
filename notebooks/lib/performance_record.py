@@ -507,6 +507,9 @@ class Charts:
 
         state, view = self._state_of(name), self._recorded(name)
         shown = with_view(figure, view or "{}")  # a copy: the recorded figure stays as it is
+        # marimo adds those buttons to every chart of lines without points: these lines get points that are not seen
+        shown.for_each_trace(lambda trace: trace.update(mode="lines+markers", marker={"size": 1, "opacity": 0}) if trace.mode == "lines" else None,
+                             selector={"type": "scattergl"})
         shown = mo.as_html(shown.update_layout(modebar_remove=["select2d", "lasso2d"]))
         return watched_view(mo, show_chart(shown, artifact_id=state, artifact_name=name), state, view or "{}")
 
