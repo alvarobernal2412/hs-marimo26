@@ -1011,10 +1011,10 @@ def _():
     import case_load_kit as ck
     from process_analysis.activity_labels import activity_groups
     from process_analysis.activity_picker import ActivityPicker
-    from process_analysis.case_load_chart import default_activity_colors, resolve_activity_colors
+    from process_analysis.case_load_chart import resolve_activity_colors
     from process_analysis.color_picker import ColorPicker
 
-    return ActivityPicker, ColorPicker, activity_groups, ck, default_activity_colors, escape, resolve_activity_colors
+    return ActivityPicker, ColorPicker, activity_groups, ck, escape, resolve_activity_colors
 
 
 @app.cell(hide_code=True)
@@ -1057,13 +1057,13 @@ def _(case_loads, charts, mo):
 
 
 @app.cell(hide_code=True)
-def _(ColorPicker, case_load_reset, case_loads, charts, ck, default_activity_colors, mo):
+def _(ColorPicker, case_load_reset, case_loads, charts, ck, mo):
     # The controls as they were left, or as they are at first when "Reset view" was pressed. They are of the whole log: a filter keeps them.
     _saved = {} if case_load_reset.value else charts.settings("case_load_chart")
     case_load_start = ck.choices_of(_saved, case_loads.activities, case_loads.defaults())
     time_axis = mo.ui.dropdown(options=ck.AXES, value=case_load_start["axis"], label="Time axis", full_width=True, allow_select_none=False)
     granularity = mo.ui.dropdown(options=ck.PERIODS, value=case_load_start["period"], label="Period", full_width=True, allow_select_none=False)
-    default_colours = default_activity_colors(case_loads.activities)
+    default_colours = ck.activity_colours(case_loads.activities, case_loads.ranked())
     _colours = _saved["colours"] if isinstance(_saved.get("colours"), dict) else {}
     colour_inputs = mo.ui.dictionary({
         activity: mo.ui.anywidget(ColorPicker(color=str(_colours.get(activity, colour)), default_color=colour))

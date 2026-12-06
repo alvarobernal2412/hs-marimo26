@@ -87,7 +87,7 @@ def test_recorded_choices_come_back_as_far_as_they_are_possible():
     assert ck.choices_of({"axis": 3, "period": None, "activities": "X", "folds": []}, names, defaults) == defaults
 
 
-# --- the time window shown first -------------------------------------------------------------------------------------------------
+# --- the time window shown first, and the colours --------------------------------------------------------------------------------
 
 def days(count):
     starts = pd.date_range("2018-01-01", periods=count, freq="D", tz="UTC")
@@ -114,3 +114,49 @@ def test_relative_time_and_no_periods_keep_the_vendored_window():
 
 def test_the_last_case_start_is_the_latest_first_event_of_a_case():
     assert ck.last_case_start(prepared()) == pd.Timestamp("2016-01-02", tz="UTC")
+
+
+def contrast_on_white(colour):
+    channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+
+
+def test_every_activity_colour_stands_out_on_white_and_is_not_grey():
+    from colorsys import rgb_to_hls
+
+    colours = ck.activity_colours([f"activity {n}" for n in range(30)])
+    assert len(set(colours.values())) == 30
+    for colour in colours.values():
+        assert contrast_on_white(colour) >= 3
+        assert rgb_to_hls(*(int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)))[2] >= 0.6  # saturation
+
+
+def test_an_activity_keeps_its_colour_whatever_else_is_in_the_log():
+    assert ck.activity_colours(["B", "A"]) == ck.activity_colours(["A", "B"])
+    assert ck.activity_colours(["B", "A"], ["A"]) == ck.activity_colours(["A", "B"], ["A"])
+
+
+def test_the_busiest_activities_get_the_palette_in_their_order():
+    names = [f"activity {n}" for n in range(17)]
+    ranked = names[::-1]  # the busiest first
+    colours = ck.activity_colours(names, ranked)
+    assert [colours[name] for name in ranked[:8]] == ck.PALETTE
+    assert not set(colours[name] for name in ranked[8:]) & set(ck.PALETTE)
+    assert ck.activity_colours(names, ["not in the log", *ranked])[ranked[0]] == ck.PALETTE[0]
+
+
+def test_the_first_five_of_the_palette_are_far_apart():
+
+    def oklab(colour):
+        r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b))
+        l, m, s = ((0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3),
+                   (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3),
+                   (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3))
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+    first = [oklab(colour) for colour in ck.PALETTE[:5]]
+    assert min(100 * sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5 for i, a in enumerate(first) for b in first[i + 1:]) >= 15
+    assert all(contrast_on_white(colour) >= 3 for colour in ck.PALETTE)

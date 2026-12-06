@@ -12,6 +12,7 @@ are one plain dict (what its step records), and the periods and counts of the ch
 """
 from __future__ import annotations
 
+from colorsys import hls_to_rgb
 from dataclasses import replace
 from typing import Collection
 
@@ -66,7 +67,7 @@ class CaseLoadExclusions(ActivityExclusions):
 
 
 
-# --- the window shown first, for both notebooks -----------------------------------------------------------------------------
+# --- the window shown first and the colours, for both notebooks ------------------------------------------------------------------
 
 def last_case_start(log: PreparedLog) -> pd.Timestamp | None:
     """When the last case of the log starts: the latest first event of a case. None for a log without events."""
@@ -92,6 +93,32 @@ def busy_window(
         return default_window(count, granularity)
     last = int(starts.searchsorted(last_start, side="right")) - 1
     return max(0, last - WINDOW_PERIODS[granularity] + 1), last
+
+
+# Eight colours that are told apart, also in colour blindness when next to each other in this order, and the first five from each
+# other with normal vision; each has a contrast of at least 3 with white (checked with the dataviz skill's validator).
+PALETTE = ["#c75400", "#1b8fb0", "#5b8c00", "#6a4ce2", "#c2187a", "#a87900", "#2b6cd4", "#00897b"]
+
+
+def activity_colours(activities: Collection[str], ranked: Collection[str] = ()) -> dict[str, str]:
+    """One colour per activity. The first activities of `ranked` (the busiest of the whole log, so that a selection or a filter
+    changes no colour) get `PALETTE` in its order: the activities shown at first are among them. Each other activity, in
+    alphabetical order, a hue around the colour wheel (those of the vendored `default_activity_colors`, which have a saturation of
+    0.28 and read as grey), saturated and darkened until it has a contrast of at least 3.2 with white."""
+    activities = set(activities)
+    busiest = [activity for activity in dict.fromkeys(ranked) if activity in activities][:len(PALETTE)]
+    colours = dict(zip(busiest, PALETTE))
+    for index, activity in enumerate(sorted(activities - set(busiest))):
+        hue, lightness = (0.61 + index * 0.38196601125) % 1, (0.48, 0.45, 0.54)[index % 3]
+        while _contrast_on_white(hls_to_rgb(hue, lightness, 0.68)) < 3.2:
+            lightness -= 0.01
+        colours[activity] = "#" + "".join(f"{round(channel * 255):02x}" for channel in hls_to_rgb(hue, lightness, 0.68))
+    return colours
+
+
+def _contrast_on_white(rgb) -> float:
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
 
 
 # --- the choices of the assignment -----------------------------------------------------------------------------------------------
@@ -184,7 +211,7 @@ class CaseLoads:
         self._full = full_log
         self._columns = {"case_column": case, "activity_column": activity, "timestamp_column": time, "lifecycle_column": lifecycle}
         self.activities = in_order(str(name) for name in full_log[activity].dropna().unique())
-        self._latest, self._defaults = (None, None), None
+        self._latest, self._defaults, self._ranked = (None, None), None, None
 
     def of(self, events: pd.DataFrame) -> CaseLoad:
         if self._latest[0] is not events:
@@ -192,12 +219,19 @@ class CaseLoads:
             self._latest = (events, CaseLoad(replace(log, activity_labels={name: name for name in self.activities})))
         return self._latest[1]
 
+    def ranked(self) -> list[str]:
+        """The activities of the whole log, the highest monthly load first."""
+        if self._ranked is None:
+            every = {"axis": AXES[0], "period": "Monthly", "activities": self.activities, "folds": {}}
+            self._ranked = list(rank_activities(self.of(self._full).counts(every), self.activities))
+        return self._ranked
+
     def defaults(self) -> dict:
         """The choices of a new history, and of "Reset view": the five activities with the highest monthly load of the whole log."""
         if self._defaults is None:
             load = self.of(self._full)
             every = {"axis": AXES[0], "activities": self.activities, "folds": {}}
-            top = rank_activities(load.counts({**every, "period": "Monthly"}), self.activities)[:5]
+            top = self.ranked()[:5]
             period = next((name for name in PERIODS[::-1] if not load.periods({**every, "period": name}).empty), "Daily")
             self._defaults = {"axis": AXES[0], "period": period, "activities": [name for name in self.activities if name in top], "folds": {}}
         return self._defaults

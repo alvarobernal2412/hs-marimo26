@@ -498,7 +498,7 @@ def _():
     # The case load visualization (`process_analysis`, in vendor/: put on the path by the first cell)
     from html import escape
 
-    from case_load_kit import CaseLoadExclusions, busy_window, last_case_start
+    from case_load_kit import CaseLoadExclusions, activity_colours, busy_window, last_case_start
     from process_analysis.activity_folding import activity_replacements, fold_activities
     from process_analysis.activity_picker import ActivityPicker
     from process_analysis.color_picker import ColorPicker
@@ -514,13 +514,13 @@ def _():
     )
     from process_analysis.case_load_chart import (
         case_load_figure,
-        default_activity_colors,
         resolve_activity_colors,
     )
 
     return (
         CaseLoadExclusions,
         ActivityPicker,
+        activity_colours,
         busy_window,
         last_case_start,
         ColorPicker,
@@ -528,7 +528,6 @@ def _():
         activity_replacements,
         case_load_figure,
         case_load_table,
-        default_activity_colors,
         escape,
         filter_periods,
         fold_activities,
@@ -985,15 +984,20 @@ def _(
 @app.cell(hide_code=True)
 def _(
     ColorPicker,
-    default_activity_colors,
+    activity_colours,
     mo,
+    original_cache,
     original_log,
+    rank_activities,
     reset_exclusions,
 ):
     _reset_count = reset_exclusions.value
     # Use the complete original registry so exclusions never reassign colors
     # or discard a custom color that should reappear after a reset.
-    default_colors = default_activity_colors(list(original_log.activity_labels))
+    # the busiest activities get the most distinct colours (`lib/case_load_kit.py`)
+    default_colors = activity_colours(
+        list(original_log.activity_labels), rank_activities(original_cache.counts([], "Monthly"), original_log.activity_labels),
+    )
     color_inputs = mo.ui.dictionary({
         activity: mo.ui.anywidget(ColorPicker(color=color, default_color=color))
         for activity, color in default_colors.items()
