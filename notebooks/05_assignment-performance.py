@@ -1011,10 +1011,10 @@ def _():
     import case_load_kit as ck
     from process_analysis.activity_labels import activity_groups
     from process_analysis.activity_picker import ActivityPicker
-    from process_analysis.case_load_chart import default_activity_colors, default_window, resolve_activity_colors
+    from process_analysis.case_load_chart import default_activity_colors, resolve_activity_colors
     from process_analysis.color_picker import ColorPicker
 
-    return ActivityPicker, ColorPicker, activity_groups, ck, default_activity_colors, default_window, escape, resolve_activity_colors
+    return ActivityPicker, ColorPicker, activity_groups, ck, default_activity_colors, escape, resolve_activity_colors
 
 
 @app.cell(hide_code=True)
@@ -1297,11 +1297,15 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(case_load, case_load_choices, case_load_now, case_load_reset, default_window, kept_state, mo):
+def _(case_load, case_load_choices, case_load_now, case_load_reset, ck, kept_state, mo):
     case_load_reset  # "Reset view"
-    # the window stays as long as it is of the same periods of the same cases
-    _count, _last = len(case_load.periods(case_load_choices)), case_load_now["window"]
-    _window = default_window(_count, case_load_choices["period"], relative=case_load_choices["axis"] == "Relative time")
+    # the window stays as long as it is of the same periods of the same cases; at first it ends where the last case starts, not on
+    # the late cases a log ends with (`lib/case_load_kit.py`)
+    _periods, _last = case_load.periods(case_load_choices), case_load_now["window"]
+    _count = len(_periods)
+    _window = ck.busy_window(
+        _periods, case_load_choices["period"], ck.last_case_start(case_load.log), relative=case_load_choices["axis"] == "Relative time",
+    )
     if all(_last.get(key) == value for key, value in {
         "of": kept_state, "axis": case_load_choices["axis"], "period": case_load_choices["period"],
     }.items()) and _last["window"] and _last["window"][1] < _count:

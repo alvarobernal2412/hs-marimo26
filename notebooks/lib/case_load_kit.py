@@ -21,6 +21,7 @@ import pandas as pd
 from process_analysis.activity_exclusions import ActivityExclusions, _View
 from process_analysis.activity_folding import activity_replacements, fold_activities
 from process_analysis.case_load import PreparedLog, _interval_frame, exclude_activities, prepare_log, rank_activities
+from process_analysis.case_load_chart import WINDOW_PERIODS, default_window
 
 
 def exclude_from_case_start(original: PreparedLog, excluded: Collection[str]) -> PreparedLog:
@@ -62,6 +63,35 @@ class CaseLoadExclusions(ActivityExclusions):
                 self._views.popitem(last=False)
         self._views.move_to_end(key)
         return self._views[key]
+
+
+
+# --- the window shown first, for both notebooks -----------------------------------------------------------------------------
+
+def last_case_start(log: PreparedLog) -> pd.Timestamp | None:
+    """When the last case of the log starts: the latest first event of a case. None for a log without events."""
+    if log.events.empty:
+        return None
+    return log.events.groupby("case_id", sort=False)["timestamp"].min().max()
+
+
+def busy_window(
+    periods: pd.DataFrame, granularity: str, last_start: pd.Timestamp | None, *, relative: bool = False,
+) -> tuple[int, int]:
+    """The periods the time window shows first (inclusive positions in `periods`), as wide as the vendored `default_window`.
+
+    The vendored window shows the last periods of the calendar. But a log is cut when it is extracted: after its last case starts,
+    no cases come in and the load only runs down, to the few late cases still open (the domestic declarations: one case for the
+    last two months, a flat row of ones at Daily). The window here ends with the period in which the last case starts. Relative
+    time starts at zero, as there; when that period is not among `periods` (a time frame before or after it), the last periods."""
+    count = len(periods)
+    if relative or last_start is None or not count:
+        return default_window(count, granularity, relative=relative)
+    starts = periods["period_start"]
+    if last_start < starts.iloc[0] or last_start >= periods.index[-1]:
+        return default_window(count, granularity)
+    last = int(starts.searchsorted(last_start, side="right")) - 1
+    return max(0, last - WINDOW_PERIODS[granularity] + 1), last
 
 
 # --- the choices of the assignment -----------------------------------------------------------------------------------------------

@@ -498,7 +498,7 @@ def _():
     # The case load visualization (`process_analysis`, in vendor/: put on the path by the first cell)
     from html import escape
 
-    from case_load_kit import CaseLoadExclusions
+    from case_load_kit import CaseLoadExclusions, busy_window, last_case_start
     from process_analysis.activity_folding import activity_replacements, fold_activities
     from process_analysis.activity_picker import ActivityPicker
     from process_analysis.color_picker import ColorPicker
@@ -515,20 +515,20 @@ def _():
     from process_analysis.case_load_chart import (
         case_load_figure,
         default_activity_colors,
-        default_window,
         resolve_activity_colors,
     )
 
     return (
         CaseLoadExclusions,
         ActivityPicker,
+        busy_window,
+        last_case_start,
         ColorPicker,
         activity_groups,
         activity_replacements,
         case_load_figure,
         case_load_table,
         default_activity_colors,
-        default_window,
         escape,
         filter_periods,
         fold_activities,
@@ -1063,10 +1063,16 @@ def _(color_activity, color_inputs, fold_color_inputs, hint, mo):
 
 
 @app.cell(hide_code=True)
-def _(date_range, filter_periods, granularity, make_window_slider, original_cache):
+def _(
+    busy_window, date_range, filter_periods, granularity, last_case_start, make_window_slider, original_cache, original_log,
+):
     calendar_periods = original_cache.periods(granularity.value)
     calendar_visible_periods = filter_periods(calendar_periods, *date_range)
-    calendar_window_slider = make_window_slider(calendar_visible_periods, granularity.value)
+    # the window opens where the last case starts, not on the late cases a log ends with (`lib/case_load_kit.py`)
+    calendar_window_slider = make_window_slider(
+        calendar_visible_periods, granularity.value,
+        busy_window(calendar_visible_periods, granularity.value, last_case_start(original_log)),
+    )
     return calendar_periods, calendar_visible_periods, calendar_window_slider
 
 
@@ -1076,7 +1082,9 @@ def _(excluded_activities, exclusion_cache, granularity, make_window_slider, rel
     elapsed_window_slider = None
     if relative_time:
         elapsed_periods = exclusion_cache.elapsed_periods(excluded_activities, granularity.value)
-        elapsed_window_slider = make_window_slider(elapsed_periods, granularity.value, relative=True)
+        elapsed_window_slider = make_window_slider(
+            elapsed_periods, granularity.value, busy_window(elapsed_periods, granularity.value, None, relative=True),
+        )
     return elapsed_periods, elapsed_window_slider
 
 
@@ -1107,11 +1115,11 @@ def _(calendar_visible_periods, elapsed_periods, relative_time):
 
 
 @app.cell(hide_code=True)
-def _(default_window, mo):
-    def make_window_slider(periods, granularity, *, relative=False):
+def _(mo):
+    def make_window_slider(periods, granularity, window):
         return mo.ui.range_slider(
             start=0, stop=max(1, len(periods) - 1), step=1,
-            value=default_window(len(periods), granularity, relative=relative),
+            value=list(window),
             debounce=False, show_value=False, full_width=True,
             disabled=len(periods) < 2, label="Time window",
         )

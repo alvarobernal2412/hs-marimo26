@@ -85,3 +85,32 @@ def test_recorded_choices_come_back_as_far_as_they_are_possible():
     assert ck.choices_of({**saved, "activities": ["gone"]}, names, defaults)["activities"] == ["X"]
     assert ck.choices_of({**saved, "folds": {"F": ["gone", "X"], "X": ["Y", "Z"]}}, names, defaults)["folds"] == {}
     assert ck.choices_of({"axis": 3, "period": None, "activities": "X", "folds": []}, names, defaults) == defaults
+
+
+# --- the time window shown first -------------------------------------------------------------------------------------------------
+
+def days(count):
+    starts = pd.date_range("2018-01-01", periods=count, freq="D", tz="UTC")
+    return pd.DataFrame({"period_start": starts}, index=pd.Index(starts + pd.Timedelta(days=1), name="snapshot"))
+
+
+def test_the_first_window_ends_with_the_last_case_start_not_on_the_cases_still_closing_after_it():
+    periods = days(100)
+    assert ck.busy_window(periods, "Daily", pd.Timestamp("2018-02-28 15:00", tz="UTC")) == (28, 58)  # 28 Feb is period 58
+    assert ck.busy_window(periods, "Daily", pd.Timestamp("2018-01-05", tz="UTC")) == (0, 4)  # fewer periods than a window
+
+
+def test_without_a_tail_or_a_start_the_window_is_the_last_periods():
+    periods = days(40)
+    assert ck.busy_window(periods, "Daily", pd.Timestamp("2018-06-01", tz="UTC")) == (9, 39)  # after the periods shown
+    assert ck.busy_window(periods, "Daily", None) == (9, 39)
+    assert ck.busy_window(periods, "Daily", pd.Timestamp("2017-06-01", tz="UTC")) == (9, 39)  # before them
+
+
+def test_relative_time_and_no_periods_keep_the_vendored_window():
+    assert ck.busy_window(days(40), "Daily", pd.Timestamp("2018-01-05", tz="UTC"), relative=True) == (0, 30)
+    assert ck.busy_window(days(0), "Daily", None) == (0, 0)
+
+
+def test_the_last_case_start_is_the_latest_first_event_of_a_case():
+    assert ck.last_case_start(prepared()) == pd.Timestamp("2016-01-02", tz="UTC")
