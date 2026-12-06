@@ -16,7 +16,7 @@ from plotly.colors import qualitative as _qualitative
 from plotly.subplots import make_subplots
 
 ORDER_CLASSES = ["first", "middle", "last", "only"]
-ORDER_COLORS = {"first": "#2b7bba", "middle": "#b8c4d0", "last": "#d9603b", "only": "#6a9f58"}
+ORDER_COLORS = {"first": "#2b7bba", "middle": "#c9a227", "last": "#d9603b", "only": "#7b5ea7"}
 UNITS = {"h": ("hours", pd.Timedelta(hours=1)), "D": ("days", pd.Timedelta(days=1)), "W": ("weeks", pd.Timedelta(weeks=1))}
 _PERIODS = {"D": "D", "W": "W", "MS": "M"}  # arrival periods: day, week (Monday to Sunday), month
 
