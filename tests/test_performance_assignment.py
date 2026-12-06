@@ -600,7 +600,7 @@ def settings(page, step):
 
 def test_the_charts_come_in_the_order_of_the_lecture():
     places = [source().index(heading) for heading in (
-        "### Case Arrival and Closure", "### Activity Heatmap", "### Case Load", "### Delay Histogram", "### Performance Spectrum")]
+        "### Activity Load", "### Activity Heatmap", "### Case Load", "### Delay Histogram", "### Performance Spectrum")]
     assert places == sorted(places) and "(case load visualization by Marcel Hollenstein)" in source()
 
 

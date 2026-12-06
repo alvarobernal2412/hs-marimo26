@@ -141,11 +141,11 @@ def test_the_filters_at_the_top_keep_the_whole_log_by_default(tmp_path):
 
 def test_the_sections_come_in_the_agreed_order():
     text = source()
-    headings = ["## Filter the Log", "## Event Tables", "## Rework Analysis", "### Case Arrival and Closure", "### Activity Heatmap",
+    headings = ["## Filter the Log", "## Event Tables", "## Rework Analysis", "## Case Arrival-Closure", "### Activity Load", "### Activity Heatmap",
                 "### Case Load", "### Delay Histogram", "### Performance Spectrum"]
     places = [text.index(heading) for heading in headings]
     assert places == sorted(places)
-    assert "### Activity Load" not in text and "activity_load_figure" not in text
+    assert "activity_load_figure" not in text  # the activity load chart of an earlier version stays gone
 
 
 def test_rework_and_event_tables_are_tabs(tmp_path):

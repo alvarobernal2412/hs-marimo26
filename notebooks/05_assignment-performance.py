@@ -776,9 +776,9 @@ def _(charts, figure_views, rework_chart):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Load and Demand Analysis
+    ## Case Arrival-Closure
 
-    ### Case Arrival and Closure
+    ### Activity Load
 
     Each event is counted in the period it happened. **Colour by position in case**: coloured by where it stands, the **first**
     event of its case (the case arrives), a **middle** one, the **last** one (the case closes) or the **only** one. With
