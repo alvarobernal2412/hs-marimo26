@@ -896,6 +896,7 @@ def _(
             return pk.message_figure(f"{_what} in the cases kept.")
         return pk.arrival_figure(
             pk.arrival_counts(_events, TIME, _classes, arrival_period.value), _title, legend_title="Position" if _by_position else "Activity",
+            x_range=pk.arrival_window(_events, CASE, TIME, arrival_period.value),
         )
 
     arrival_chart = charts.draw(

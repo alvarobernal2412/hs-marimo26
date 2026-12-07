@@ -59,6 +59,24 @@ def test_the_arrival_figure_has_one_stacked_bar_trace_per_class(log):
     assert figure.layout.barmode == "stack"
 
 
+def test_per_day_the_arrival_chart_opens_on_the_31_days_up_to_the_last_case_start(log):
+    window = pk.arrival_window(log, CASE, TIME, "D")  # c4 starts last, on 1 February
+    assert window == [pd.Timestamp("2016-01-01 12:00"), pd.Timestamp("2016-02-01 12:00")]  # half a day around each bar
+    figure = pk.arrival_figure(pk.arrival_counts(log, TIME, log[ACT], "D"), x_range=window)
+    assert list(figure.layout.xaxis.range) == window
+    assert figure.layout.xaxis.rangeslider.visible  # the slider still shows the whole log
+
+
+@pytest.mark.parametrize("freq", ["W", "MS"])
+def test_per_week_or_month_the_arrival_chart_shows_the_whole_log(log, freq):
+    assert pk.arrival_window(log, CASE, TIME, freq) is None
+    assert pk.arrival_figure(pk.arrival_counts(log, TIME, log[ACT], freq)).layout.xaxis.range is None
+
+
+def test_the_arrival_window_of_no_events_is_none(log):
+    assert pk.arrival_window(log.iloc[:0], CASE, TIME, "D") is None
+
+
 def test_activity_day_counts(log):
     per_day = pk.activity_day_counts(log, TIME, ACT, "A")
     assert per_day.sum() == 4 and isinstance(per_day.index, pd.DatetimeIndex)

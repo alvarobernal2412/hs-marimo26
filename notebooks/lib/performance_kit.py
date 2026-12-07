@@ -50,11 +50,27 @@ def arrival_counts(log: pd.DataFrame, time_col: str, classes: pd.Series, freq: s
     return counts.sort_values(["period", "order_class"], ignore_index=True)
 
 
+ARRIVAL_DAYS = 31  # per day, the chart opens on a month, as the case load's Daily window
+
+
+def arrival_window(log: pd.DataFrame, case_col: str, time_col: str, freq: str) -> list[pd.Timestamp] | None:
+    """The time range the arrival chart opens on. Per day ("D"), the `ARRIVAL_DAYS` days up to the day the last case starts
+    (as the case load chart): years of days in one chart make bars thinner than a pixel. The range slider moves through the rest.
+    Per week or month, and for no events, None: the whole log."""
+    if freq != "D" or log.empty:
+        return None
+    last = _naive_utc(log.groupby(case_col, sort=False)[time_col].min()).max().normalize()
+    half = pd.Timedelta(hours=12)  # a bar is drawn around the start of its day
+    return [last - pd.Timedelta(days=ARRIVAL_DAYS - 1) - half, last + half]
+
+
 def arrival_figure(
-    counts: pd.DataFrame, title: str = "Number of events by position in case", legend_title: str = "Position"
+    counts: pd.DataFrame, title: str = "Number of events by position in case", legend_title: str = "Position",
+    x_range: list | None = None,
 ) -> go.Figure:
     """Stacked bars per period. Order classes keep their order (first, middle, last, only); any other classes (activities) come
-    most frequent first. The legend lists the traces from the top in that order."""
+    most frequent first. The legend lists the traces from the top in that order. `x_range` (from `arrival_window`): the time range
+    shown first; None shows every period."""
     names = list(counts["order_class"].unique())
     if set(names) <= set(ORDER_CLASSES):
         names, colors = ORDER_CLASSES, ORDER_COLORS
@@ -72,6 +88,8 @@ def arrival_figure(
         yaxis_title="Number of events",
     )
     figure.update_xaxes(title="Date", rangeslider_visible=True)
+    if x_range is not None:
+        figure.update_xaxes(range=x_range)
     return figure
 
 

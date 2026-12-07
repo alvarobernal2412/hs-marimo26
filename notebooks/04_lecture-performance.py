@@ -423,12 +423,16 @@ def _(
             _title = f"Number of events by position among the events of a case with the same {_by}"
             if arrival_value.value is not None:
                 _title += f" ({arrival_value.value})"
-        arrival_chart = pk.arrival_figure(pk.arrival_counts(_events, TIME, _classes, arrival_period.value), _title)
+        arrival_chart = pk.arrival_figure(
+            pk.arrival_counts(_events, TIME, _classes, arrival_period.value), _title,
+            x_range=pk.arrival_window(_events, CASE, TIME, arrival_period.value),
+        )
     else:
         _column = activity_column(arrival_colour.value == "Activity with lifecycle")
         arrival_chart = pk.arrival_figure(
             pk.arrival_counts(event_log, TIME, event_log[_column], arrival_period.value),
             f"Number of events by {arrival_colour.value.lower()}", legend_title="Activity",
+            x_range=pk.arrival_window(event_log, CASE, TIME, arrival_period.value),
         )
     arrival_chart
     return (arrival_chart,)
