@@ -39,11 +39,13 @@ MISSING_LOG = (
 HISTORY_NAME = "Dhana loan application initial analysis"
 MAP_EXPLORER_HISTORY_NAME = "Dhana loan application map explorer"
 PERFORMANCE_HISTORY_NAME = "Dhana loan application performance"
+CONFORMANCE_HISTORY_NAME = "Dhana loan application conformance"
 
 # The identifiers the notebooks save under on the course server (course > student > notebook).
 INITIAL_ANALYSIS_NOTEBOOK = "initial-analysis"
 MAP_EXPLORER_NOTEBOOK = "map-explorer"
 PERFORMANCE_NOTEBOOK = "performance"
+CONFORMANCE_NOTEBOOK = "conformance"
 OFFER_ID = "OfferID"
 CREATE_OFFER = "O_Create Offer"
 

@@ -18,7 +18,7 @@ from coursefiles import SERVER
 
 NOTEBOOKS: dict[str, str] = {
     "initial-analysis": "01 Assignment - Initial Analysis", "map-explorer": "03 Assignment - Process Map",
-    "performance": "05 Assignment - Performance Analysis",
+    "performance": "05 Assignment - Performance Analysis", "conformance": "07 Assignment - Conformance Checking",
 }
 
 
