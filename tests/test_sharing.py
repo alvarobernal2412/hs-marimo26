@@ -92,6 +92,7 @@ def test_every_notebook_that_saves_to_the_course_server_asks_the_students_answer
     saving = [file for file in sorted((ROOT / "notebooks").glob("*.py")) if "PMPROV_SYNC_URL" in file.read_text(encoding="utf8")]
     assert [file.name for file in saving] == [
         "01_assignment-initial-analysis.py", "03_assignment-process-map.py", "05_assignment-performance.py",
+        "07_assignment-conformance.py",
     ]
     for file in saving:
         source = file.read_text(encoding="utf8")

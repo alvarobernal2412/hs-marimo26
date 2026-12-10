@@ -24,6 +24,8 @@ GALLERY = {
     "03_assignment-process-map.py": "03 Assignment - Process Map",
     "04_lecture-performance.py": "04 Lecture - Performance Analysis",
     "05_assignment-performance.py": "05 Assignment - Performance Analysis",
+    "06_lecture-conformance.py": "06 Lecture - Conformance Checking",
+    "07_assignment-conformance.py": "07 Assignment - Conformance Checking",
 }
 
 

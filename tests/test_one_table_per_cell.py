@@ -7,6 +7,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOKS = [
     "00_lecture-initial-analysis.py", "01_assignment-initial-analysis.py", "03_assignment-process-map.py", "05_assignment-performance.py",
+    "07_assignment-conformance.py",
 ]
 
 
@@ -42,7 +43,8 @@ def test_no_cell_draws_two_tables(notebook):
 
 @pytest.mark.parametrize(
     "notebook, tables",
-    [("01_assignment-initial-analysis.py", 14), ("03_assignment-process-map.py", 1), ("05_assignment-performance.py", 7)],
+    [("01_assignment-initial-analysis.py", 14), ("03_assignment-process-map.py", 1), ("05_assignment-performance.py", 7),
+     ("07_assignment-conformance.py", 10)],
 )
 def test_every_recorded_table_has_a_name_of_its_own_written_out(notebook, tables):
     """A table's cell is found by the `artifact_name` in it (`ak.chart_cells`), and its charts are kept by that name."""
