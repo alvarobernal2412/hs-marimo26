@@ -9,7 +9,11 @@ The course notebooks as a package students run on their own laptop: no Docker, n
   time, performance spectrum; it records nothing, helpers in `lib/performance_kit.py`), and what they share (`bpm_kit.py`, `lib/`,
   `data/`, `histories/`). `05_assignment-performance.py` is `04` as an assignment, on the loan applications only:
   everything a student does in it is recorded (`lib/performance_record.py`: what a table is filtered, sorted and searched by, the
-  legend and zoom of a chart, every choice) and comes back when it is opened again. The lecture notebooks record and save nothing,
+  legend and zoom of a chart, every choice) and comes back when it is opened again. `06_lecture-conformance.py` (conformance
+  checking of the Sepsis log or the purchasing example, picked in a dropdown: the same filter and event tables, a Declare constraint
+  checked case by case with the violating cases, a discovered Declare model, a BPMN model discovered with the inductive miner or
+  uploaded as a `.bpmn` file, and its alignments; helpers in `lib/conformance_kit.py`) and `07_assignment-conformance.py`, `06` as
+  an assignment on the loan applications, recorded like `05`. The lecture notebooks record and save nothing,
   read logs that come with the package and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one
   sets (`app_title`). The assignment notebooks read a log that is not public (see "The log that is not public").
 - `launcher/`: `Start.bat` / `Start.command` (at the package root: unpack the runtime on the first start, then run `start.py`),
@@ -38,8 +42,8 @@ The course notebooks as a package students run on their own laptop: no Docker, n
 - `Uninstall.bat` / `Uninstall.command` remove the tools, `~/.hs-marimo26` (consent answer, course code and work kept without a key) and the temporary
   session copies, after showing the impact and asking for `YES` (pure batch/bash: the runtime's Python is part of what is removed).
   They never touch the course server's copy of a student's work, the browser's stored key, or the folder the zip was unpacked to.
-- The notebooks are numbered (`00_` to `05_`) so the gallery lists them in course order. The notebook ids the course server knows
-  them by (`initial-analysis`, `map-explorer`, `performance` in `lib/initial_analysis_kit.py`) are unchanged: they name students' saved work.
+- The notebooks are numbered (`00_` to `07_`) so the gallery lists them in course order. The notebook ids the course server knows
+  them by (`initial-analysis`, `map-explorer`, `performance`, `conformance` in `lib/initial_analysis_kit.py`) are unchanged: they name students' saved work.
 - `notebooks/vendor/provenance_widget` is a copy of marimo-pmprov that the notebooks import before the installed one (they put
   `vendor/` first on the path). A start only brings `notebooks/` up to date, so this is how a new version of marimo-pmprov
   reaches students without a new package: `python build/vendor_library.py --wheel <the released wheel>` (or `--checkout`),
