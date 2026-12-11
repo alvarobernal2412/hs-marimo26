@@ -285,6 +285,15 @@ def select_timestamp_component(summary: pd.DataFrame, prefixes: pd.DataFrame, co
     return pick(summary), pick(prefixes)
 
 
+def fold_local_data(log: pd.DataFrame) -> pd.DataFrame:
+    """The log with `folded_data`, as `initialize_log` folds it, for a log that is not initialized: the attributes that some events
+    fill and others do not, as one dictionary per event (None for an event that fills none of them)."""
+    partial = [c for c in log.columns if c != "folded_data" and log[c].notna().any() and not log[c].notna().all()]
+    records = log[partial].to_dict("records") if partial else [{} for _ in range(len(log))]
+    folded = pd.Series([{k: v for k, v in r.items() if pd.notna(v)} or None for r in records], index=log.index, dtype=object)
+    return log.assign(folded_data=folded)
+
+
 def event_views(log: pd.DataFrame, found: dict) -> dict:
     """The event tables of the events view: `global` (mandatory and standard attributes) and `inspection` (the same, with the
     attributes that only some activities fill folded into one column). Case-level attributes are left to the case log."""
