@@ -82,9 +82,18 @@ def test_alignments_per_variant_give_pm4pys_fitness_of_the_whole_log(purchasing)
     result = ck.align(traces, model, max_variants=1000)
     events = pm4py_log(purchasing)
     net, initial, final = pm4py.convert_to_petri_net(model)
-    theirs = pm4py.fitness_alignments(events[events[ck.PM_ACTIVITY].isin(activities)], net, initial, final)
-    assert result["fitness"] == pytest.approx(theirs["log_fitness"], abs=1e-9)
+    kept = events[events[ck.PM_ACTIVITY].isin(activities)]
+    theirs = pm4py.fitness_alignments(kept, net, initial, final)
+    # pm4py's log fitness also counts a cost of 1/10000 per silent step; here only the moves of the log and of the model count
+    assert result["fitness"] == pytest.approx(theirs["log_fitness"], abs=1e-3)
     assert result["fitting"] == pytest.approx(theirs["percentage_of_fitting_traces"] / 100, abs=1e-9)
+    # every variant gets the fitness pm4py's default alignments give it
+    from pm4py.algo.conformance.alignments.petri_net import algorithm as alignments
+    from pm4py.objects.log.obj import Event, EventLog, Trace
+
+    variants = list(ck.variants(traces)["variant"])
+    default = alignments.apply(EventLog([Trace([Event({ck.PM_ACTIVITY: a}) for a in v]) for v in variants]), net, initial, final)
+    assert list(result["variants"]["fitness"]) == [round(aligned["fitness"], 3) for aligned in default]
     assert result["aligned_cases"] == 608 and result["aligned_variants"] == result["total_variants"]
 
 

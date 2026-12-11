@@ -436,7 +436,8 @@ def align(traces: pd.Series, bpmn, max_variants: int = 200, seconds_per_variant:
     """The cases (`case_traces`, usually `restrict`ed) aligned with the BPMN model, one alignment per variant, the `max_variants`
     most frequent first; a variant that takes longer than `seconds_per_variant`, or comes after `seconds` in all, is not aligned.
 
-    Gives `variants`: one row per variant tried, `rank`, `trace`, `cases`, `share`, `fitness` (None: not aligned), `cost`,
+    Gives `variants`: one row per variant tried, `rank`, `trace`, `cases`, `share`, `fitness` (None: not aligned), `cost` (its moves
+    of the log and of the model),
     `log_moves`, `model_moves` and `alignment` (the pairs (log, model)); and over the aligned cases: `fitness` (pm4py's log fitness),
     `fitting` (the share of the cases that fit the model), `aligned_cases`, `cases`, `aligned_variants`, `total_variants`."""
     pm4py = _quiet_pm4py()
@@ -447,20 +448,31 @@ def align(traces: pd.Series, bpmn, max_variants: int = 200, seconds_per_variant:
     chosen = table.head(max(int(max_variants), 0))
     net, initial, final = pm4py.convert_to_petri_net(bpmn)
     log = EventLog([Trace([Event({PM_ACTIVITY: a}) for a in variant]) for variant in chosen["variant"]])
+    # Dijkstra over the product of trace and model finds an alignment with the fewest moves of the log and of the model, as pm4py's
+    # default A* does, but many times faster on models with many silent steps (the course log: 1 s instead of 15 s for 200 variants).
+    # Its cost and best worst cost are not pm4py's usual ones, so the fitness is worked out below from the moves, as pm4py does.
+    fast = alignments.Variants.VERSION_DIJKSTRA_LESS_MEMORY
     parameters = {
         alignments.Parameters.PARAM_MAX_ALIGN_TIME_TRACE: float(seconds_per_variant),
         alignments.Parameters.PARAM_MAX_ALIGN_TIME: float(seconds),
+        alignments.Parameters.ENABLE_BEST_WORST_COST: False,
         "show_progress_bar": False,
     }
-    results = alignments.apply(log, net, initial, final, parameters=parameters) if len(log) else []
+    results = alignments.apply(log, net, initial, final, variant=fast, parameters=parameters) if len(log) else []
+    # the fewest visible steps the model needs from start to end: what an empty trace costs (pm4py's "best worst cost")
+    empty = alignments.apply(Trace(), net, initial, final, variant=fast, parameters={alignments.Parameters.ENABLE_BEST_WORST_COST: False})
+    shortest = len(_moves(empty["alignment"])[1]) if empty else 0
     rows = []
     for rank, (variant, cases, share, result) in enumerate(zip(chosen["variant"], chosen["cases"], chosen["share"], results), 1):
         moves = result.get("alignment") if result else None
         log_only, model_only = _moves(moves) if moves is not None else ([], [])
+        deviations, worst = len(log_only) + len(model_only), len(variant) + shortest
+        # pm4py: 1 - (moves of the log and of the model) / (the trace's length + the model's shortest run), 0 when both are empty
+        fit = (1.0 - deviations / worst if worst else 0.0) if moves is not None else None
         rows.append({
             "rank": rank, "trace": " → ".join(variant) if variant else "(no event)", "cases": int(cases), "share": round(float(share), 4),
-            "fitness": round(float(result["fitness"]), 3) if result else None, "cost": float(result["cost"]) if result else None,
-            "bwc": float(result.get("bwc") or 0) if result else None,
+            "fitness": round(fit, 3) if fit is not None else None, "cost": deviations if moves is not None else None,
+            "bwc": worst if moves is not None else None,
             "log_moves": ", ".join(log_only), "model_moves": ", ".join(model_only),
             "alignment": list(moves) if moves is not None else None,
         })
@@ -469,10 +481,10 @@ def align(traces: pd.Series, bpmn, max_variants: int = 200, seconds_per_variant:
     done = rows_table[rows_table["fitness"].notna()]
     fitness = fitting = None
     if len(done):
-        # pm4py's log fitness: 1 - (the cost of all cases) / (what they would cost with only moves of the log and of the model)
+        # pm4py's log fitness: 1 - (the moves of all cases) / (what they would be with only moves of the log and of the model)
         worst = float((done["bwc"] * done["cases"]).sum())
         fitness = 1.0 - float((done["cost"] * done["cases"]).sum()) / worst if worst else 1.0
-        fitting = float(done.loc[done["fitness"] >= 1.0, "cases"].sum() / done["cases"].sum())
+        fitting = float(done.loc[done["cost"] == 0, "cases"].sum() / done["cases"].sum())
     return {
         "variants": rows_table.drop(columns="bwc"),
         "fitness": fitness,
