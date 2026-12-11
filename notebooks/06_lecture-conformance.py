@@ -25,10 +25,8 @@ def _(mo):
     mo.md(r"""
     # Conformance Checking
 
-    This notebook shows the patterns for conformance checking on an event log: the Sepsis cases or the purchasing example. Choose
-    the log first, then narrow it (a time frame and a case attribute); everything below is checked on what you keep: one **Declare
-    constraint** and the cases that violate it, a **Declare model** discovered from the log, and a **BPMN model** (discovered from
-    the log or a file of your own) that the log is aligned with.
+    This notebook shows the patterns for conformance checking on the Sepsis cases: the event tables, one **Declare constraint** and
+    the cases that violate it, and a **BPMN model** (a file of your own, or discovered from the log) that the log is aligned with.
 
     Nothing is saved in this notebook. If marimo shows a message that something failed, or the page stops responding, reload the page.
     """)
@@ -63,9 +61,8 @@ def _():
     import conformance_kit as ck
     import display_util as du
     import initial_analysis_kit as ak
-    import performance_kit as pk
 
-    return HERE, ak, ck, du, mo, pk
+    return HERE, ak, ck, du, mo
 
 
 @app.cell(hide_code=True)
@@ -85,104 +82,22 @@ def _(ak, mo, stop_button):
 
 
 @app.cell(hide_code=True)
-def _(mo):
-    # The event logs of this notebook (places in the notebooks folder, both public). Choosing another log checks everything below
-    # again for it.
-    LOGS = {
-        "Sepsis cases": "data/SepsisCases2020EventLog.xes",
-        "Purchasing example": "data/Purchasing-Example.csv",
-    }
-    log_picker = mo.ui.dropdown(options=LOGS, value="Sepsis cases", label="Choose an event log", allow_select_none=False)
-    log_picker
-    return (log_picker,)
-
-
-@app.cell(hide_code=True)
-def _(HERE, ak, ck, log_picker, mo):
+def _(HERE, ak, ck, mo):
+    # The Sepsis log (in the notebooks folder, public), with the attributes that only some events fill folded into one column, as in
+    # the initial analysis
     with mo.status.spinner(title="Loading the event log…"):
-        full_log = ck.load_log(HERE / log_picker.value)
+        event_log = ak.fold_local_data(ck.load_log(HERE / "data/SepsisCases2020EventLog.xes"))
     CASE, ACTIVITY, TIME = ak.CASE_ID, ak.ACTIVITY, ak.TIMESTAMP
     mo.md(
-        f"{log_picker.selected_key}: **{full_log[CASE].nunique():,}** cases, **{len(full_log):,}** events, from "
-        f"{full_log[TIME].min():%d %b %Y} to {full_log[TIME].max():%d %b %Y}."
+        f"Sepsis cases: **{event_log[CASE].nunique():,}** cases, **{len(event_log):,}** events, from "
+        f"{event_log[TIME].min():%d %b %Y} to {event_log[TIME].max():%d %b %Y}."
     )
-    return ACTIVITY, CASE, TIME, full_log
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## Filter the Log
-
-    Everything below is checked on the log as filtered here. **Time frame**: only the cases that start and end inside it are kept
-    (as in the initial analysis), so no case is cut in half at the edges. **Case log**: one row per case of that time frame. Filter it
-    with the menu of a column (for example the age of a Sepsis patient): the rest of the notebook keeps only the cases the table
-    keeps, as soon as the filter changes.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(CASE, TIME, ak, full_log, mo):
-    time_frame = ak.time_frame(full_log, CASE, TIME)
-    window_origin = ak.window_origin(time_frame)
-    case_window_slider = mo.ui.range_slider(
-        start=0, stop=time_frame["stop"], step=1, value=[0, time_frame["stop"]],
-        label=f"Time frame in {'days' if time_frame['unit'] == 'D' else 'hours'} after {time_frame['start']:%d %b %Y}",
-        full_width=True, debounce=True,
-    )
-    case_window_slider
-    return case_window_slider, time_frame, window_origin
-
-
-@app.cell(hide_code=True)
-def _(CASE, TIME, ak, case_window_slider, full_log, mo, pk, time_frame, window_origin):
-    windowed_log = pk.filter_log(
-        full_log, CASE, TIME, window=ak.time_frame_window(case_window_slider.value, time_frame["stop"]), origin=window_origin,
-    )
-    mo.stop(windowed_log.empty, mo.callout(mo.md("No case lies completely inside this time frame: widen it."), kind="warn"))
-    return (windowed_log,)
-
-
-@app.cell(hide_code=True)
-def _(ACTIVITY, CASE, TIME, ak, windowed_log):
-    # the case log of the initial analysis
-    case_log = ak.build_case_log(
-        windowed_log, CASE, ACTIVITY, TIME, ak.classify_attributes(windowed_log, CASE, ACTIVITY, TIME)["case_features"]
-    ).reset_index()
-    return (case_log,)
-
-
-@app.cell(hide_code=True)
-def _(ak, case_log, du, mo):
-    # The column filters of the case log, as plain data: the rest of the notebook follows them as they change (`ak.follow_filters`).
-    # Made with the table: a new time frame makes a new table without filters, and the filter starts again from none.
-    get_case_filters, set_case_filters = mo.state([])
-    case_table = ak.follow_filters(du.table(case_log, page_size=5, label="Case log"), set_case_filters)
-    case_table
-    return (get_case_filters,)
-
-
-@app.cell(hide_code=True)
-def _(CASE, TIME, ak, case_log, full_log, get_case_filters, mo, pk, windowed_log):
-    case_filters = get_case_filters()
-    kept_case_log = ak.filter_log(case_log, case_filters)
-    event_log = pk.filter_log(windowed_log, CASE, TIME, cases=kept_case_log[CASE]) if case_filters else windowed_log
-    mo.stop(
-        event_log.empty,
-        mo.callout(mo.md("The filter keeps no case: change it in the case log."), kind="warn"),
-    )
-    _filter = f" Filter: {ak.filter_words(case_filters)}." if case_filters else " No filter applied."
-    mo.md(
-        f"Kept **{event_log[CASE].nunique():,}** of {full_log[CASE].nunique():,} cases (**{len(event_log):,}** events), from "
-        f"{event_log[TIME].min():%d %b %Y} to {event_log[TIME].max():%d %b %Y}.{_filter}"
-    )
-    return event_log, kept_case_log
+    return ACTIVITY, CASE, TIME, event_log
 
 
 @app.cell(hide_code=True)
 def _(ACTIVITY, CASE, TIME, ck, event_log):
-    # The activities of every case kept, in order: what the constraints and the models are checked on
+    # The activities of every case, in order: what the constraints and the models are checked on
     traces = ck.case_traces(event_log, CASE, ACTIVITY, TIME)
     # the activities, the most frequent first
     activity_list = [str(a) for a in event_log[ACTIVITY].value_counts().index]
@@ -194,10 +109,11 @@ def _(mo):
     mo.md(r"""
     ## Event Tables
 
-    The tables of the initial analysis, for the log as filtered above. **Global Attributes**: the attributes every activity fills.
-    **Local Attributes**: the attributes common to the schemas of the chosen activities. **Case Inspection**: all events of one
-    case; use the column menu of the table to freeze the columns you want to keep in view. **Case Log**: one row per case kept.
-    **Raw Events**: the whole log.
+    The following tables extract different views from the event log, as in the initial analysis. A _global_ attribute is available in
+    each event. A _local_ attribute is available typically in one, sometimes in more than one activity schema. The _Case Inspection_
+    view is optimized for inspecting one or more cases (filter the case column of the table) with event-specific data being folded into
+    a single column. In the _Case Log_ view each row is a case of the log and only attributes that do never change in a case are shown.
+    The _Raw Events_ view shows the raw, full event log for completeness only.
     """)
     return
 
@@ -205,19 +121,18 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(ACTIVITY, CASE, TIME, ak, event_log, mo):
     attribute_classes = ak.classify_attributes(event_log, CASE, ACTIVITY, TIME)
+    event_views = ak.event_views(event_log, attribute_classes)
+    case_log = ak.build_case_log(event_log, CASE, ACTIVITY, TIME, attribute_classes["case_features"]).reset_index()
+    # The strip; each view is drawn by a cell of its own below (one table per cell).
     events_tab = mo.ui.tabs({_name: "" for _name in (
         "Global Attributes", "Local Attributes", "Case Inspection", "Case Log", "Raw Events")})
     events_tab
-    return attribute_classes, events_tab
+    return attribute_classes, case_log, event_views, events_tab
 
 
 @app.cell(hide_code=True)
-def _(attribute_classes, du, event_log, events_tab):
-    _columns = [
-        column for column in attribute_classes["mandatory"] + attribute_classes["standard"]
-        if column not in attribute_classes["case_features"]
-    ]
-    du.table(event_log[_columns], page_size=15) if events_tab.value == "Global Attributes" else None
+def _(du, event_views, events_tab):
+    du.table(event_views["global"], page_size=15) if events_tab.value == "Global Attributes" else None
     return
 
 
@@ -247,29 +162,14 @@ def _(activity_multiselect, ak, attribute_classes, du, event_log, events_tab, hi
 
 
 @app.cell(hide_code=True)
-def _(CASE, event_log, mo):
-    _cases = sorted(str(case) for case in event_log[CASE].unique())
-    inspected_case = mo.ui.dropdown(options=_cases, value=_cases[0], label="Select case", searchable=True)
-    return (inspected_case,)
-
-
-@app.cell(hide_code=True)
-def _(ACTIVITY, CASE, TIME, du, event_log, events_tab, inspected_case, mo):
-    _shown = None
-    if events_tab.value == "Case Inspection":
-        _events = event_log[event_log[CASE].astype(str) == inspected_case.value]
-        _first = [CASE, ACTIVITY, TIME]
-        _shown = mo.vstack([
-            inspected_case,
-            du.table(_events[_first + [c for c in _events.columns if c not in _first]], page_size=20, max_columns=None),
-        ])
-    _shown
+def _(du, event_views, events_tab):
+    du.table(event_views["inspection"], page_size=15) if events_tab.value == "Case Inspection" else None
     return
 
 
 @app.cell(hide_code=True)
-def _(du, events_tab, kept_case_log):
-    du.table(kept_case_log, page_size=15) if events_tab.value == "Case Log" else None
+def _(case_log, du, events_tab):
+    du.table(case_log, page_size=15) if events_tab.value == "Case Log" else None
     return
 
 
@@ -330,82 +230,17 @@ def _(mo):
     mo.md(r"""
     ### Inspection of Violating Cases
 
-    All events of one case that violates the constraint. Use the column menu of the table to freeze the columns you want to keep
-    in view.
+    All events of the cases that violate the constraint, as in the _Case Inspection_ view above (event-specific data folded into a
+    single column). Filter the case column of the table to inspect one or more of them.
     """)
     return
 
 
 @app.cell(hide_code=True)
-def _(CASE, mo, violating_cases):
-    _cases = violating_cases[CASE].tolist()
-    violating_case = mo.ui.dropdown(options=_cases, value=_cases[0] if _cases else None, label="Select case", searchable=True)
-    return (violating_case,)
-
-
-@app.cell(hide_code=True)
-def _(ACTIVITY, CASE, TIME, du, event_log, mo, violating_case):
-    mo.stop(violating_case.value is None, mo.md("_No case violates the constraint._"))
-    _events = event_log[event_log[CASE].astype(str) == violating_case.value]
-    _first = [CASE, ACTIVITY, TIME]
-    mo.vstack([
-        violating_case,
-        du.table(_events[_first + [c for c in _events.columns if c not in _first]], page_size=20, max_columns=None),
-    ])
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### Discover a Declare Model
-
-    The Declare constraints that hold on the log with high probability. Choose the templates and the activities to look for, and how
-    often a constraint must hold: **support**, the share of the cases where it applies, and **confidence**, the share of those where it
-    holds. Each row of the table is a constraint between **activity** (A) and **target** (B; empty for a template of one activity).
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(activity_list, ck, mo):
-    discovery_templates = mo.ui.multiselect(options=ck.DISCOVERY_TEMPLATES, value=list(ck.DECLARE_TEMPLATES), label="Templates")
-    discovery_activities = mo.ui.multiselect(options=activity_list, value=activity_list[:10], label="Activities")
-    discovery_support = mo.ui.slider(start=0.05, stop=1.0, step=0.05, value=0.8, label="Minimum support", show_value=True)
-    discovery_confidence = mo.ui.slider(start=0.05, stop=1.0, step=0.05, value=0.8, label="Minimum confidence", show_value=True)
-    mo.vstack([
-        mo.hstack([discovery_templates, discovery_activities], justify="start", gap=2, wrap=True),
-        mo.hstack([discovery_support, discovery_confidence], justify="start", gap=2),
-    ])
-    return discovery_activities, discovery_confidence, discovery_support, discovery_templates
-
-
-@app.cell(hide_code=True)
-def _(
-    ACTIVITY,
-    CASE,
-    TIME,
-    ck,
-    discovery_activities,
-    discovery_confidence,
-    discovery_support,
-    discovery_templates,
-    du,
-    event_log,
-    mo,
-):
-    mo.stop(
-        not discovery_templates.value or not discovery_activities.value, mo.md("_Choose at least one template and one activity._"),
-    )
-    with mo.status.spinner(title="Discovering the Declare model…"):
-        declare_model = ck.discover_declare(
-            event_log, CASE, ACTIVITY, TIME, templates=list(discovery_templates.value), activities=list(discovery_activities.value),
-            min_support=discovery_support.value, min_confidence=discovery_confidence.value,
-        )
-    mo.vstack([
-        mo.md(f"**{len(declare_model):,}** constraints found."),
-        du.table(declare_model, page_size=15, label="Discovered Declare model"),
-    ]) if len(declare_model) else mo.md("_No constraint holds this often: lower the minimum support or confidence._")
+def _(CASE, du, event_views, mo, violating_cases):
+    _inspection = event_views["inspection"]
+    _events = _inspection[_inspection[CASE].astype(str).isin(set(violating_cases[CASE].astype(str)))]
+    du.table(_events, page_size=15, label="Events of the violating cases") if len(_events) else mo.md("_No case violates the constraint._")
     return
 
 
@@ -414,10 +249,9 @@ def _(mo):
     mo.md(r"""
     ## BPMN Model
 
-    How well the log fits a BPMN model. The model is **discovered** from the log with the inductive miner (a higher noise
-    threshold leaves out rarer behaviour, for a simpler model) or **uploaded** from a `.bpmn` file of your own. Only the activities
-    chosen here are kept in the log before it is checked against the model (and the discovered model has only those). A red arrow
-    goes back: a loop.
+    How well the log fits a BPMN model. The model is **uploaded** from a `.bpmn` file of your own or **discovered** from the log with
+    the inductive miner (a higher noise threshold leaves out rarer behaviour, for a simpler model). Only the activities chosen here are
+    kept in the log before it is checked against the model (and the discovered model has only those). A red arrow goes back: a loop.
     """)
     return
 
@@ -425,7 +259,7 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     model_source = mo.ui.radio(
-        options=["Discover from the log", "Upload a .bpmn file"], value="Discover from the log", label="Model", inline=True,
+        options=["Upload a .bpmn file", "Discover from the log"], value="Upload a .bpmn file", label="Model", inline=True,
     )
     model_upload = mo.ui.file(filetypes=[".bpmn"], kind="area", label="Drop a .bpmn file here, or click to choose one")
     model_noise = mo.ui.slider(start=0.0, stop=1.0, step=0.05, value=0.2, label="Noise threshold", show_value=True)
@@ -469,7 +303,7 @@ def _(ck, mo, model_activities, model_noise, model_source, model_upload, traces,
     elif upload_problem:
         _shown = mo.callout(mo.md(upload_problem), kind="danger")
     elif uploaded_model is None:
-        _shown = mo.md("_Upload a `.bpmn` file to check the log against it._")
+        _shown = mo.md("_Upload a `.bpmn` file to check the log against it, or discover a model from the log._")
     else:
         bpmn_model = uploaded_model
     if bpmn_model is not None:
