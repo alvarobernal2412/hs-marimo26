@@ -72,7 +72,7 @@ import pytest  # noqa: E402
 
 NOTEBOOKS = [
     "00_lecture-initial-analysis.py", "01_assignment-initial-analysis.py", "02_lecture-process-map.py", "03_assignment-process-map.py",
-    "05_assignment-performance.py", "06_lecture-conformance.py", "07_assignment-conformance.py",
+    "04_lecture-performance.py", "05_assignment-performance.py", "06_lecture-conformance.py", "07_assignment-conformance.py",
 ]
 
 
