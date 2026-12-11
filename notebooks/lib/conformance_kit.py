@@ -3,7 +3,6 @@
 
 - A binary **Declare** constraint (`check_declare`) is checked with pm4py on what decides it: the events of each case with one of its
   two activities. Cases with the same such events share one check, so a log of a million events takes a second, not twenty.
-- A **Declare model** is discovered with pm4py (`discover_declare`) and given as a table, one row per constraint.
 - A **BPMN model** is discovered with the inductive miner (`discover_bpmn`), from the variants of the log, or read from a `.bpmn`
   file (`read_bpmn`); `bpmn_figure` draws it with Plotly (the packages have no Graphviz). `align` checks the log against it with
   alignments, one per variant, the most frequent first, each with a time limit.
@@ -25,12 +24,6 @@ PM_CASE, PM_ACTIVITY, PM_TIME = "case:concept:name", "concept:name", "time:times
 
 # The binary Declare templates of last year's notebook (what each requires: `declare_meaning`)
 DECLARE_TEMPLATES = ("response", "precedence", "responded_existence", "coexistence", "noncoexistence")
-# The templates a discovery can look for
-DISCOVERY_TEMPLATES = [
-    "existence", "absence", "exactly_one", "init", "responded_existence", "coexistence", "noncoexistence", "response",
-    "precedence", "succession", "altresponse", "altprecedence", "altsuccession", "chainresponse", "chainprecedence",
-    "chainsuccession", "nonsuccession", "nonchainsuccession",
-]
 _EMPTY = "∅"  # stands for a case without A and B, which pm4py cannot check: it has no events then
 
 
@@ -158,40 +151,6 @@ def declare_summary(checked: pd.DataFrame) -> dict:
         "violating": int((checked["fitness"] < 1.0).sum()),
         "cases": int(len(checked)),
     }
-
-
-def discover_declare(
-    log: pd.DataFrame, case: str, activity: str, time: str, templates=None, activities=None, min_support: float = 0.8,
-    min_confidence: float = 0.8,
-) -> pd.DataFrame:
-    """The Declare constraints pm4py finds in the log (`discover_declare`): one row per constraint, `template`, `activity` (A) and
-    `target` (B, empty for a template of one activity), `support` (share of the cases where the constraint applies) and `confidence`
-    (share of those where it holds). Only the templates and the activities given (None: all); only constraints with at least
-    `min_support` and `min_confidence`. The most supported first."""
-    pm4py = _quiet_pm4py()
-    columns = ["template", "activity", "target", "support", "confidence"]
-    events = log[[case, activity, time]].rename(columns={case: PM_CASE, activity: PM_ACTIVITY, time: PM_TIME})
-    events = events.astype({PM_CASE: str, PM_ACTIVITY: str})
-    if events.empty or (activities is not None and not activities) or (templates is not None and not templates):
-        return pd.DataFrame(columns=columns)
-    model = pm4py.discover_declare(
-        events, allowed_templates=set(templates) if templates is not None else None,
-        considered_activities={str(a) for a in activities} if activities is not None else None,
-        min_support_ratio=min_support, min_confidence_ratio=min_confidence,
-    )
-    cases = events[PM_CASE].nunique()
-    rows = []
-    for template, constraints in model.items():
-        for parameters, metrics in constraints.items():
-            first, second = (parameters if isinstance(parameters, tuple) else (parameters, ""))[:2]
-            support, confidence = float(metrics.get("support", 0)), float(metrics.get("confidence", 0))
-            rows.append({
-                "template": template, "activity": first, "target": second,
-                "support": round(support / cases, 3) if cases else 0.0, "confidence": round(confidence / support, 3) if support else 0.0,
-            })
-    table = pd.DataFrame(rows, columns=columns)
-    return table.sort_values(["support", "confidence", "template", "activity", "target"],
-                             ascending=[False, False, True, True, True], kind="stable").reset_index(drop=True)
 
 
 # --- BPMN ------------------------------------------------------------------------------------------------------------------------
