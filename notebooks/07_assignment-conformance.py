@@ -265,14 +265,12 @@ def _(mo, tables):
     get_case_log, set_case_log = mo.state("")
     get_raw, set_raw = mo.state("")
     get_violating, set_violating = mo.state("")
-    get_violation, set_violation = mo.state("")
     clear_global = tables.clear_button(mo, "global_attributes")
     clear_local = tables.clear_button(mo, "local_attributes")
     clear_inspection = tables.clear_button(mo, "case_inspection")
     clear_case_log = tables.clear_button(mo, "case_log")
     clear_raw = tables.clear_button(mo, "raw_events")
     clear_violating = tables.clear_button(mo, "violating_cases")
-    clear_violation = tables.clear_button(mo, "violation_inspection")
     return (
         clear_case_log,
         clear_global,
@@ -280,21 +278,18 @@ def _(mo, tables):
         clear_local,
         clear_raw,
         clear_violating,
-        clear_violation,
         get_case_log,
         get_global,
         get_inspection,
         get_local,
         get_raw,
         get_violating,
-        get_violation,
         set_case_log,
         set_global,
         set_inspection,
         set_local,
         set_raw,
         set_violating,
-        set_violation,
     )
 
 
@@ -536,7 +531,8 @@ def _(mo):
 
     Check one binary Declare constraint between two activities, **A** and **B**, and see how many cases violate it.
     **Fitness** of a case: 1 when the constraint is never violated, lower the more of its activations are violated; the fitness of
-    the log is the mean over the cases. The table lists the cases that violate the constraint: sort or filter it.
+    the log is the mean over the cases. The table lists the cases that violate the constraint: sort or filter it. To see the events
+    of one of them, filter the case column of the _Case Inspection_ view above.
     """)
     return
 
@@ -617,61 +613,6 @@ def _(
 def _(get_violating, tables, violating_drawn):
     get_violating()
     tables.now("violating_cases", violating_drawn)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### Inspection of Violating Cases
-
-    All events of the cases that violate the constraint, as in the _Case Inspection_ view above (event-specific data folded into a
-    single column). Filter the case column of the table to inspect one or more of them.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(
-    CASE,
-    ak,
-    clear_violation,
-    declare_first,
-    declare_second,
-    declare_template,
-    du,
-    event_views,
-    log_state,
-    mo,
-    set_violation,
-    show_table,
-    state_of,
-    tables,
-    violating_cases,
-):
-    clear_violation  # "Clear" draws the table again
-    _inspection = event_views["inspection"]
-    _events = _inspection[_inspection[CASE].astype(str).isin(set(violating_cases[CASE].astype(str)))]
-    # drawn also without a row: its step has the constraint that was checked
-    _rows = tables.draw(
-        "violation_inspection", _events, of=log_state,
-        constraint=f"{declare_template.value}({declare_first.value}, {declare_second.value})",
-    )
-    violation_drawn = state_of("violation_inspection")
-    mo.vstack([
-        *tables.told(mo, "violation_inspection", clear_violation),
-        show_table(
-            ak.follow_table(du.table(_rows, page_size=15, label="Events of the violating cases"), tables.follow("violation_inspection", set_violation)),
-            artifact_id=violation_drawn, artifact_name="violation_inspection",
-        ),
-    ])
-    return (violation_drawn,)
-
-
-@app.cell(hide_code=True)
-def _(get_violation, tables, violation_drawn):
-    get_violation()
-    tables.now("violation_inspection", violation_drawn)
     return
 
 

@@ -11,7 +11,7 @@ The course notebooks as a package students run on their own laptop: no Docker, n
   everything a student does in it is recorded (`lib/performance_record.py`: what a table is filtered, sorted and searched by, the
   legend and zoom of a chart, every choice) and comes back when it is opened again. `06_lecture-conformance.py` (conformance
   checking of the Sepsis log, unfiltered: the event tables of the initial analysis, a Declare constraint checked case by case with
-  the events of the violating cases, a BPMN model uploaded as a `.bpmn` file (or discovered with the inductive miner) and its
+  the cases that violate it, a BPMN model uploaded as a `.bpmn` file (or discovered with the inductive miner) and its
   alignments; helpers in `lib/conformance_kit.py`) and `07_assignment-conformance.py`, the event tables and the Declare constraint
   of `06` as an assignment on the loan applications, recorded like `05`. The lecture notebooks record and save nothing,
   read logs that come with the package and ask for no key. `marimo run` serves them as a gallery of apps, under the title each one

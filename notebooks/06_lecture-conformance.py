@@ -186,7 +186,8 @@ def _(mo):
 
     Check one binary Declare constraint between two activities, **A** and **B**, and see how many cases violate it.
     **Fitness** of a case: 1 when the constraint is never violated, lower the more of its activations are violated; the fitness of
-    the log is the mean over the cases. The table lists the cases that violate the constraint: sort or filter it.
+    the log is the mean over the cases. The table lists the cases that violate the constraint: sort or filter it. To see the events
+    of one of them, filter the case column of the _Case Inspection_ view above.
     """)
     return
 
@@ -222,25 +223,6 @@ def _(du, mo, violating_cases):
     du.table(violating_cases, page_size=10, label="Cases that violate the constraint") if len(violating_cases) else mo.md(
         "_No case violates the constraint._"
     )
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### Inspection of Violating Cases
-
-    All events of the cases that violate the constraint, as in the _Case Inspection_ view above (event-specific data folded into a
-    single column). Filter the case column of the table to inspect one or more of them.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(CASE, du, event_views, mo, violating_cases):
-    _inspection = event_views["inspection"]
-    _events = _inspection[_inspection[CASE].astype(str).isin(set(violating_cases[CASE].astype(str)))]
-    du.table(_events, page_size=15, label="Events of the violating cases") if len(_events) else mo.md("_No case violates the constraint._")
     return
 
 

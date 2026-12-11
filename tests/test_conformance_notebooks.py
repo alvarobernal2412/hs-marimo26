@@ -64,6 +64,7 @@ def test_the_lecture_reads_the_sepsis_log_only_and_records_nothing():
     text = source(LECTURE)
     assert '"data/SepsisCases2020EventLog.xes"' in text and "Purchasing" not in text and "log_picker" not in text
     assert "provenance_widget" not in text and "record(" not in text and "pmprov" not in text
+    assert "Inspection of Violating Cases" not in text  # the cases are filtered in the event tables
     for word in ("DHANA", "MISSING_LOG", "load_event_log", "loan"):
         assert word not in text, word
 
@@ -86,7 +87,7 @@ def test_every_choice_of_the_assignment_comes_back_from_its_step():
     text = source(ASSIGNMENT)
     for step in ("events_tab", "local_attributes", "violating_cases"):
         assert f'pr.settings_of(adapter, "{step}")' in text, step
-    tables = ("global_attributes", "local_attributes", "case_inspection", "case_log", "raw_events", "violating_cases", "violation_inspection")
+    tables = ("global_attributes", "local_attributes", "case_inspection", "case_log", "raw_events", "violating_cases")
     for table in tables:
         assert re.search(r'tables\.draw\(\s*"' + table + '"', text), table
         assert f'tables.now("{table}"' in text, table
@@ -94,7 +95,7 @@ def test_every_choice_of_the_assignment_comes_back_from_its_step():
 
 def test_the_assignment_has_no_filter_discovery_or_model():
     text = source(ASSIGNMENT)
-    for gone in ("Filter the Log", "keep_cases", "case_window", "Discover a Declare Model", "BPMN Model", "ck.align(", "charts.", "Select case"):
+    for gone in ("Filter the Log", "keep_cases", "case_window", "Discover a Declare Model", "BPMN Model", "ck.align(", "charts.", "Select case", "violation_inspection", "Inspection of Violating Cases"):
         assert gone not in text, gone
     assert "ak.fold_local_data(full_log)" in text and 'event_views["inspection"]' in text
 
