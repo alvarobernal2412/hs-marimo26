@@ -1,5 +1,6 @@
-"""`06_lecture-conformance.py` and `07_assignment-conformance.py`: last year's conformance checking notebook as a lecture (Sepsis and the
-purchasing example, records nothing) and as an assignment (the course log, every choice recorded)."""
+"""`06_lecture-conformance.py` and `07_assignment-conformance.py`: last year's conformance checking notebook as a lecture (the Sepsis
+log, records nothing) and as an assignment (the course log, every choice recorded). Neither filters the log; their event tables are
+those of the initial analysis."""
 import importlib.util
 import os
 import re
@@ -50,15 +51,18 @@ def test_the_lecture_runs_on_the_sepsis_log(tmp_path):
         _, defined = module.app.run()
     finally:
         os.chdir(before)
-    assert defined["event_log"][ak.CASE_ID].nunique() == 1050
+    assert defined["event_log"][ak.CASE_ID].nunique() == 1050  # the whole log: no time frame, no filter
     assert len(defined["violating_cases"]) > 0
-    assert defined["bpmn_model"] is not None and defined["alignment"]["fitness"] is not None
-    assert defined["inspected_variant"].value is not None
+    # the case inspection of the initial analysis: every event, the data only some events have folded into one column
+    inspection = defined["event_views"]["inspection"]
+    assert len(inspection) == len(defined["event_log"]) and inspection["folded_data"].notna().any()
+    # the model is uploaded by default: nothing to align until there is a file
+    assert defined["model_source"].value == "Upload a .bpmn file" and defined["bpmn_model"] is None
 
 
-def test_the_lecture_offers_sepsis_and_the_purchasing_example_and_records_nothing():
+def test_the_lecture_reads_the_sepsis_log_only_and_records_nothing():
     text = source(LECTURE)
-    assert '"data/SepsisCases2020EventLog.xes"' in text and '"data/Purchasing-Example.csv"' in text
+    assert '"data/SepsisCases2020EventLog.xes"' in text and "Purchasing" not in text and "log_picker" not in text
     assert "provenance_widget" not in text and "record(" not in text and "pmprov" not in text
     for word in ("DHANA", "MISSING_LOG", "load_event_log", "loan"):
         assert word not in text, word
@@ -78,15 +82,21 @@ def test_the_assignment_text_describes_the_elements_without_naming_the_log():
 
 
 def test_every_choice_of_the_assignment_comes_back_from_its_step():
-    # each control starts with what the step of its table or chart recorded
+    # each control starts with what the step of its table recorded
     text = source(ASSIGNMENT)
-    for step in ("violating_cases", "violation_inspection", "declare_model", "aligned_variants", "alignment_steps", "bpmn_upload"):
+    for step in ("events_tab", "local_attributes", "violating_cases"):
         assert f'pr.settings_of(adapter, "{step}")' in text, step
-    assert text.count('charts.settings("bpmn_model")') == 2
-    for table in ("violating_cases", "violation_inspection", "declare_model", "aligned_variants", "alignment_steps"):
-        assert f'tables.draw(\n        "{table}"' in text or f'tables.draw("{table}"' in text, table
+    tables = ("global_attributes", "local_attributes", "case_inspection", "case_log", "raw_events", "violating_cases", "violation_inspection")
+    for table in tables:
+        assert re.search(r'tables\.draw\(\s*"' + table + '"', text), table
         assert f'tables.now("{table}"' in text, table
-    assert 'charts.now("bpmn_model"' in text
+
+
+def test_the_assignment_has_no_filter_discovery_or_model():
+    text = source(ASSIGNMENT)
+    for gone in ("Filter the Log", "keep_cases", "case_window", "Discover a Declare Model", "BPMN Model", "ck.align(", "charts.", "Select case"):
+        assert gone not in text, gone
+    assert "ak.fold_local_data(full_log)" in text and 'event_views["inspection"]' in text
 
 
 def test_the_students_can_remove_the_work_of_the_assignment():

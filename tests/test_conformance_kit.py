@@ -67,13 +67,6 @@ def test_the_meaning_of_a_constraint_names_both_activities():
     assert ck.declare_meaning("response", "Pay", "Ship").endswith("by a **Ship**")
 
 
-def test_a_discovered_declare_model_is_a_table_of_constraints(purchasing):
-    model = ck.discover_declare(purchasing, C, A, T, templates=["response", "precedence"], activities=None, min_support=0.5)
-    assert list(model.columns) == ["template", "activity", "target", "support", "confidence"]
-    assert len(model) and set(model["template"]) <= {"response", "precedence"} and (model["support"] >= 0.5).all()
-    assert ck.discover_declare(purchasing, C, A, T, templates=[], activities=None).empty
-
-
 def test_alignments_per_variant_give_pm4pys_fitness_of_the_whole_log(purchasing):
     pm4py = ck._quiet_pm4py()
     activities = list(purchasing[A].value_counts().index.astype(str))[:8]
@@ -128,3 +121,11 @@ def test_the_model_is_drawn_the_same_way_every_time(sepsis):
     boxes = [shape for shape in first.layout.shapes if shape.type == "rect"]
     assert len(boxes) == len(ck.model_activities(model))
     assert first.to_json() == second.to_json()
+
+
+def test_the_data_only_some_events_have_is_folded_into_one_column():
+    log = pd.DataFrame({C: ["1", "1", "2"], A: ["x", "y", "x"], "cost": [1.0, None, 3.0], "note": [None, None, None], "org": ["a", "b", "c"]})
+    folded = ak.fold_local_data(log)
+    assert list(folded["folded_data"]) == [{"cost": 1.0}, None, {"cost": 3.0}]  # not the empty column, not the full ones
+    assert list(log.columns) == [C, A, "cost", "note", "org"]  # the log itself is left as it was
+    assert list(ak.fold_local_data(folded)["folded_data"]) == list(folded["folded_data"])
